@@ -296,7 +296,7 @@ void PublicDrawLobby(int blink) {
     size_t len = strlen(entry);
     char shown[WIDTH + 2];
     if (PublicDirectory) {
-        PublicDrawText(7,14,163,PublicWaiting ? "GAME                   P   VER  TYPE" : "SERVER                 USERS  WAITING");
+        PublicDrawText(7,14,163,PublicWaiting ? "GAME                   P   VER  TYPE" : "SERVER                USERS     GAMES");
         for (i=0; i<14 && PublicGameTop+i<PublicGameCount; ++i)
             PublicDrawText(7,24+i*8,PublicGameTop+i==cursor ? 223 : 221,tables[table][PublicGameTop+i].display);
         if (PublicDetailCount) {
@@ -458,7 +458,17 @@ void PublicView(const char *s) {
                 i == 6 ? parts[5] : "", *parts[3]);
         if (PublicDirectory) {
             lstrcpynA(r->summary,parts[4],sizeof(r->summary));
-            if (!PublicWaiting) sprintf(r->display,"%-22.22s %-6.4s %.4s",parts[1],parts[2],parts[3]);
+            if (!PublicWaiting) {
+                char users[10];
+                char *total = i == 6 ? strchr(parts[5], '/') : NULL;
+                if (total) {
+                    *total++ = 0;
+                    sprintf(users,"%.4s/%.4s",parts[2],parts[5]);
+                } else {
+                    sprintf(users,"%.4s",parts[2]);
+                }
+                sprintf(r->display,"%-21.21s %-9s %.4s",parts[1],users,total ? total : "-");
+            }
             else sprintf(r->display,"%-22.22s %-3.3s %-5.5s %.3s",parts[1],parts[2],i==6?parts[5]:"",parts[3]);
         }
         ++pending_count;
