@@ -1,0 +1,11 @@
+*.exe
+*.dll
+*.o
+*.obj
+*.log
+__pycache__/
+zsnes137n-linux
+zsnes138n-linux
+zsnesw.cfg
+zsnesl.cfg
+/screenshots/
