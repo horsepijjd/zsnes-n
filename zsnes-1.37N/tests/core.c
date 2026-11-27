@@ -70,14 +70,27 @@ static void effect(void (*draw)(void))
     assert(memcmp(clean, screen, sizeof(screen)));
 }
 
+static void set_holiday_environment(const char *name, const char *value)
+{
+#ifdef _WIN32
+    int result = _putenv_s(name, value);
+#else
+    int result = setenv(name, value, 1);
+#endif
+    if (result != 0) {
+        fprintf(stderr, "Could not set %s\n", name);
+        exit(EXIT_FAILURE);
+    }
+}
+
 int main(void)
 {
     unsigned i;
-    _putenv("ZSNES_APRIL_FOOLS=off");
-    _putenv("ZSNES_SANTA=on");
+    set_holiday_environment("ZSNES_APRIL_FOOLS", "off");
+    set_holiday_environment("ZSNES_SANTA", "on");
     assert(SeasonalFlags() == 1);
-    _putenv("ZSNES_APRIL_FOOLS=on");
-    _putenv("ZSNES_SANTA=off");
+    set_holiday_environment("ZSNES_APRIL_FOOLS", "on");
+    set_holiday_environment("ZSNES_SANTA", "off");
     assert(SeasonalFlags() == 2);
     SantaMode = 1;
     AprilMode = 2;
