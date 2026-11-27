@@ -1238,6 +1238,18 @@ ProcessRemoteCommand:
     sete byte[PublicFrame60]
     jmp .endview
 .ordinaryview
+    cmp word[ViewData],'J'
+    jne .dispatchview
+    ; The new room starts with a fresh game chat buffer.
+    mov edi,ViewBuffer
+    xor eax,eax
+    mov ecx,50*32/4
+    cld
+    rep stosd
+    mov [CCursLoc],eax
+    mov [CViewLoc],eax
+    mov [NViewLoc],eax
+.dispatchview
 %ifdef __WIN32__
     EXTSYM PublicView,ViewPending,PublicChatByte
     push dword ViewData

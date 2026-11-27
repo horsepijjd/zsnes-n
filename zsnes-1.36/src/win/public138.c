@@ -127,7 +127,7 @@ void PublicFormatPort(char *out) {sprintf(out,"%u",TCPIPPortNum);}
 void PublicLobbyTitle(char *title, int chars) {
     const char *prefix = "CONNECTED TO ";
     int available = chars - (int)strlen(prefix) - (int)strlen(endpoint_port);
-    if (PublicDirectory) { strcpy(title, PublicWaiting ? "ZBATTLE II - WAITING GAMES" : "ZBATTLE II - SERVERS"); return; }
+    if (PublicDirectory) { strcpy(title, PublicWaiting ? "WAITING GAMES" : "SERVERS"); return; }
     if ((int)strlen(endpoint) > available) {
         const char *suffix = endpoint[0] == '[' ? "...]" : "...";
         sprintf(title, "%s%.*s%s%s", prefix, available - (int)strlen(suffix), endpoint, suffix, endpoint_port);
@@ -322,7 +322,11 @@ void PublicDrawLobby(int blink) {
     }
     for (i = 0; i < CHAT_ROWS && PublicChatTop + i < PublicChatCount; ++i)
         PublicDrawText(7, 15 + 8 * i, 221, history[(chat_first + PublicChatTop + i) % HISTORY]);
-    sprintf(shown, "%s%s", entry + (len > WIDTH ? len - WIDTH : 0), !list_focus && !password_focus && blink ? "_" : "");
+    {
+        int editing = !list_focus && !password_focus;
+        int visible = WIDTH - editing;
+        sprintf(shown, "%s%s", entry + (len > visible ? len - visible : 0), editing && blink ? "_" : "");
+    }
     PublicDrawText(7, 58, 221, shown);
     PublicDrawText(7, 70, 163, "GAME                   P   VER   ST");
     for (i = 0; i < GAME_ROWS && PublicGameTop + i < PublicGameCount; ++i)
