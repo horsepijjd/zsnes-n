@@ -695,6 +695,9 @@ NEWSYM Output_Text       ; Output character (ah=02h) or string (ah=09h)
 
 
 NEWSYM InitPreGame   ; Executes before starting/continuing a game
+%ifdef ZSNES_138N
+    mov byte[ClientPlayed],1
+%endif
     mov byte[pressed+1],2
     pushad
     call Start60HZ
@@ -1456,6 +1459,9 @@ NEWSYM PacketSendSize, dd 0
 NEWSYM PacketRecvSize, dd 0
 NEWSYM PacketRecvPtr,  dd 0
 NEWSYM PacketSendArray, times 2048+256 db 0
+%ifdef ZSNES_138N
+NEWSYM ClientPlayed, db 0
+%endif
 NEWSYM PacketRecvArray, times 2048+256 db 0
 NEWSYM IPAddrStr, times 256 db 0
 NEWSYM RemoteDisconnect, db 0
