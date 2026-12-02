@@ -197,11 +197,8 @@ int Main_Proc(void)
 				else
 					numlockptr = 0;
 				if (event.key.keysym.scancode - 8 >= 0)
-				{
-					//if (pressed[event.key.keysym.scancode - 8] != 2)
-						pressed[event.key.keysym.scancode - 8] = 1;
-					ProcessKeyBuf(event.key.keysym.sym);
-				}
+					pressed[event.key.keysym.scancode - 8] = 1;
+				ProcessKeyBuf(event.key.keysym.sym);
 				break;
 
 			case SDL_KEYUP:

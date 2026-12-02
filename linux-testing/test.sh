@@ -50,7 +50,7 @@ if [ -z "${DISPLAY:-}" ]; then
 fi
 
 usable_client() {
-    [ -x "$1" ] && grep -aFq '3X INTEGER WIN' "$1" &&
+    [ -x "$1" ] && grep -aFq 'PRESS Z OR ENTER.' "$1" && grep -aFq '3X INTEGER WIN' "$1" &&
         { [ "$2" = 137 ] || grep -aFq 'ROM TRANSFER' "$1"; }
 }
 

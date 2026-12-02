@@ -2785,9 +2785,23 @@ guifirsttimemsg:
     call DisplayBoxes
     call DisplayMenu
     call JoyRead
+%ifdef __LINUX__
+    ; SDL can deliver both edges of a tap in the same poll. Read the key queue.
+.readack
+    call Check_Key
+    or al,al
+    jz .again
+    call Get_Key
+    cmp al,13
+    je .pressedokay
+    or al,20h
+    cmp al,'z'
+    jne .readack
+%else
     cmp byte[pressed+2Ch],0
     jne .pressedokay
     jmp .again
+%endif
 .pressedokay
 .again2
     call Check_Key
@@ -2812,7 +2826,11 @@ guiftimemsg4 db 'IMPORTANT REMINDER.',0
 guiftimemsg5 db 'ALSO, WHENEVER YOU HAVE',0
 guiftimemsg6 db 'PROBLEMS, BE SURE TO READ',0
 guiftimemsg7 db 'ZSNES.FAQ AND README.TXT',0
+%ifdef __LINUX__
+guiftimemsg8 db 'PRESS Z OR ENTER.',0
+%else
 guiftimemsg8 db 'PRESS "Z" TO CONTINUE.',0
+%endif
 
 guimustrestartmsg:
     xor ebx,ebx

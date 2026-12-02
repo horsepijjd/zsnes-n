@@ -19,6 +19,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "zsnes-1.36" / "src"
+FIRST_RUN_PROMPT = "PRESS Z OR ENTER."
 
 
 def wait_for(action, description, seconds=12):
@@ -69,7 +70,7 @@ class Window:
             image = self.evidence / (name + ".png")
             subprocess.run([self.convert, "xwd:-", str(image)], input=self.dump(), check=True, timeout=5)
 
-    def matches(self, x, y, text):
+    def matches(self, x, y, text, *, shaded=False):
         data = self.dump()
         pixels = subprocess.run(
             [self.convert, "xwd:-", "-alpha", "off", "-depth", "8", "rgb:-"],
@@ -84,6 +85,11 @@ class Window:
                  for i, ch in enumerate(text)
                  for k, bits in enumerate(self.font[ch])
                  for j in range(5)]
+        if shaded:
+            # The startup font uses a gray gradient and a darker drop shadow.
+            foreground = min(sum(color(px, py)) for px, py, lit in cells if lit)
+            background = max(sum(color(px, py)) for px, py, lit in cells if not lit)
+            return foreground > background
         fg = next(color(px, py) for px, py, lit in cells if lit)
         return all((color(px, py) == fg) == lit for px, py, lit in cells)
 
@@ -95,9 +101,6 @@ class Window:
 
     def key(self, *keys):
         x11("windowfocus", self.id, "key", "--clearmodifiers", "--delay", 110, *keys)
-
-    def hold_key(self, key):
-        x11("windowfocus", self.id, "keydown", key, "sleep", "0.2", "keyup", key)
 
     def type_line(self, text):
         keys = {" ": "space", "/": "slash"}
@@ -159,12 +162,19 @@ def check_video(args, work, font, convert):
                 return (window.width, window.height) == (768, 672)
 
             wait_for(sized, "3x integer window for " + version)
+
             def reminder():
-                return any(window.matches(55, y, 'PRESS "Z" TO CONTINUE.') for y in (150, 149))
+                return window.matches(55, 149, FIRST_RUN_PROMPT, shaded=True)
+
             wait_for(reminder, "first-run reminder for " + version)
             window.capture("first-run-" + version)
-            window.hold_key("z")
-            wait_for(lambda: not reminder(), "Z dismisses first-run reminder")
+            window.key("z")
+            try:
+                wait_for(lambda: not reminder(), "Z dismisses first-run reminder for " + version)
+            except AssertionError:
+                window.capture("first-run-stalled-" + version)
+                raise
+            window.capture("first-run-dismissed-" + version)
             window.click(70, 8)
             window.click(75, 112)
             wait_for(lambda: window.matches(60, 51, "3X INTEGER WIN"),
@@ -338,8 +348,10 @@ def main():
     for path, version in ((args.client137, "137"), (args.client, "138")):
         if path:
             binary = path.read_bytes()
-            if b"3X INTEGER WIN" not in binary or (version == "138" and b"ROM TRANSFER\0" not in binary):
-                parser.error(f"{path.name} is older than the Linux GUI port. "
+            if (FIRST_RUN_PROMPT.encode("ascii") + b"\0" not in binary
+                    or b"3X INTEGER WIN" not in binary
+                    or (version == "138" and b"ROM TRANSFER\0" not in binary)):
+                parser.error(f"{path.name} is missing the current Linux GUI fixes. "
                              f"Build it once with sh zsnes-1.37N/build-linux.sh {version}.")
     if not os.environ.get("DISPLAY"):
         parser.error("An X11 display is required. Use WSLg or run this command under xvfb-run.")

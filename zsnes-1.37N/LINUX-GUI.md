@@ -16,7 +16,7 @@ sh test-linux.sh --gui --emulator-only
 
 Run from the Linux shell inside WSL if using WSLg. The script uses the existing X11 display when `DISPLAY` is set. The test windows can take focus while the tester clicks menus and types commands. With no display, the wrapper starts Xvfb automatically. To run headlessly while a desktop is available, run `xvfb-run -a -s '-screen 0 1280x960x24' sh test-linux.sh --gui --emulator-only`.
 
-The default run acknowledges the first-run Z prompt and checks the 3× SDL window and the preset in Video Config for both releases. It writes PNGs of the emulator windows under `screenshots/linux`. Set `ZSNES_SCREENSHOTS` to change that destination. The tester uses temporary profiles and the dummy SDL audio driver. Screenshots capture the emulator client area. Older prebuilt clients are detected before opening the display.
+The default run taps Z at the first-run prompt and checks the 3× SDL window and the preset in Video Config for both releases. In a manual run, Z or Enter dismisses the prompt. The tester captures the prompt and its dismissal under `screenshots/linux`. If the prompt remains open, it saves a `first-run-stalled` screenshot with the client version in the filename. Set `ZSNES_SCREENSHOTS` to change that destination. The tester uses temporary profiles and the dummy SDL audio driver. Screenshots capture the emulator client area. Older prebuilt clients are detected before opening the display.
 
 ## Include netplay
 
