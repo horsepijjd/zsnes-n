@@ -16,7 +16,7 @@ sh test-linux.sh --gui --emulator-only
 
 Run from the Linux shell inside WSL if using WSLg. The script uses the existing X11 display when `DISPLAY` is set. A test-only shared library delivers keyboard and mouse events directly to each emulator's SDL event loop, so the windows can run without keyboard focus. The tester builds that library once with `sh zsnes-1.37N/build-test-input.sh` and caches it. With no display, the wrapper starts Xvfb automatically. To run headlessly while a desktop is available, run `xvfb-run -a -s '-screen 0 1280x960x24' sh test-linux.sh --gui --emulator-only`.
 
-The default run checks the main menu, 3× SDL window and integer preset in Video Config for both releases. The temporary test profile contains `tests/gui-acknowledged.dat`, the factory GUI settings from `GUIRAdd` through `FirstTimeData` with only the last byte set to one. This starts the tests directly at the menu. It writes client-area PNGs under `screenshots/linux`. Set `ZSNES_SCREENSHOTS` to change that destination. The tester uses the dummy SDL audio driver and detects older clients before opening the display.
+The video checks run after netplay when the suite includes both. They start each client in 2× and 3× windowed modes, verify the client area dimensions, and save a PNG for each check. The temporary test profile contains `tests/gui-acknowledged.dat`, the factory GUI settings from `GUIRAdd` through `FirstTimeData` with only the last byte set to one. This starts the tests directly at the menu. It writes client-area PNGs under `screenshots/linux`. Set `ZSNES_SCREENSHOTS` to change that destination. The tester uses the dummy SDL audio driver and detects older clients before opening the display.
 
 ## Include netplay
 

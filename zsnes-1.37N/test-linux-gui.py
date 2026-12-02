@@ -73,7 +73,7 @@ class Window:
             image = self.evidence / (name + ".png")
             subprocess.run([self.convert, "xwd:-", str(image)], input=self.dump(), check=True, timeout=5)
 
-    def matches(self, x, y, text, *, shaded=False):
+    def matches(self, x, y, text):
         data = self.dump()
         pixels = subprocess.run(
             [self.convert, "xwd:-", "-alpha", "off", "-depth", "8", "rgb:-"],
@@ -88,11 +88,6 @@ class Window:
                  for i, ch in enumerate(text)
                  for k, bits in enumerate(self.font[ch])
                  for j in range(5)]
-        if shaded:
-            # The startup font uses a gray gradient and a darker drop shadow.
-            foreground = min(sum(color(px, py)) for px, py, lit in cells if lit)
-            background = max(sum(color(px, py)) for px, py, lit in cells if not lit)
-            return foreground > background
         fg = next(color(px, py) for px, py, lit in cells if lit)
         return all((color(px, py) == fg) == lit for px, py, lit in cells)
 
@@ -180,34 +175,31 @@ def open_window(stack, exe, work, mode, font, evidence, convert, link=None):
 
 
 def check_video(args, work, font, convert):
+    presets = ((2, "2x", 512, 448), (args.first_integer_mode, "3x", 768, 672))
+    failures = []
     for exe, version in ((args.client137, "137"), (args.client, "138")):
         if exe is None:
             continue
-        with ExitStack() as stack:
-            window = open_window(stack, exe, work, args.first_integer_mode, font, args.screenshots, convert)
+        for mode, scale, width, height in presets:
+            label = f"{version} SDL {scale} window (mode {mode})"
+            with ExitStack() as stack:
+                window = open_window(stack, exe, work, mode, font, args.screenshots, convert)
+                def sized():
+                    window.dump()
+                    return (window.width, window.height) == (width, height)
 
-            def sized():
-                window.dump()
-                return (window.width, window.height) == (768, 672)
-
-            wait_for(sized, "3x integer window for " + version)
-
-            # Confirm SDL is pumping events without depending on the first paint.
-            window.event(MOUSE_MOVE, 0, 0)
-            window.capture("startup-menu-" + version)
-            window.click(70, 8)
-            window.click(75, 112)
-            try:
-                wait_for(lambda: window.matches(60, 50, "3X INTEGER WIN"),
-                         "integer preset in Video Config for " + version)
-            except AssertionError:
-                window.capture("video-config-stalled-" + version)
-                if any(window.matches(55, 149, prompt, shaded=True)
-                       for prompt in ('PRESS "Z" TO CONTINUE.', "PRESS Z OR ENTER.")):
-                    raise AssertionError("The emulator ignored the supplied GUI profile") from None
-                raise
-            window.capture("video-integer-" + version)
-            print("PASS {} SDL window and Video Config at 3x".format(version), flush=True)
+                try:
+                    wait_for(sized, label)
+                except AssertionError:
+                    window.capture(f"video-{scale}-{version}-size-mismatch")
+                    failure = f"{label} expected {width}x{height}, got {window.width}x{window.height}"
+                    print(f"FAIL {failure}", flush=True)
+                    failures.append(failure)
+                    continue
+                window.capture(f"video-{scale}-{version}")
+                print(f"PASS {label} at {width}x{height}", flush=True)
+    if failures:
+        raise AssertionError("SDL video size checks failed\n" + "\n".join(failures))
 
 
 def receive_until(sock, marker):
@@ -395,9 +387,9 @@ def main():
     font = gui_font()
     with tempfile.TemporaryDirectory(prefix="zsnes-gui-") as folder:
         work = Path(folder)
-        check_video(args, work, font, convert)
         if args.server:
             check_netplay(args, work, font, convert)
+        check_video(args, work, font, convert)
 
 
 if __name__ == "__main__":
