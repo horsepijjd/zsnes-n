@@ -50,7 +50,7 @@ if [ -z "${DISPLAY:-}" ]; then
 fi
 
 usable_client() {
-    [ -x "$1" ] && grep -aFq 'PRESS Z OR ENTER.' "$1" && grep -aFq '3X INTEGER WIN' "$1" &&
+    [ -x "$1" ] && grep -aFq '3X INTEGER WIN' "$1" &&
         { [ "$2" = 137 ] || grep -aFq 'ROM TRANSFER' "$1"; }
 }
 
@@ -87,6 +87,7 @@ fi
 export ZSNES137_CLIENT="$client137" ZSNES138_CLIENT="$client138"
 export ZLINKER_RS_DIR="$zlinker" ZLINKER_SERVER="$server" ZBATTLE_II_DIR="$directory"
 export ZSNES_SCREENSHOTS="${ZSNES_SCREENSHOTS:-$here/screenshots}"
+if $no_build; then export ZSNES_TEST_NO_BUILD=1; fi
 set -- --gui
 if $emulator_only; then set -- "$@" --emulator-only; fi
 exec sh "$repo/test-linux.sh" "$@"

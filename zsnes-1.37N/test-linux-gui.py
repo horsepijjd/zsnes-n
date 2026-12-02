@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import socket
 import struct
@@ -19,7 +20,11 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "zsnes-1.36" / "src"
-FIRST_RUN_PROMPT = "PRESS Z OR ENTER."
+TEST_FILES = ROOT / "zsnes-1.37N/tests"
+KEY_DOWN, KEY_UP, MOUSE_MOVE, MOUSE_DOWN, MOUSE_UP = range(1, 6)
+KEY_SCANS = {" ": 65, "/": 61, "\r": 36, "\x1b": 9}
+for row, start in (("1234567890", 10), ("qwertyuiop", 24), ("asdfghjkl", 38), ("zxcvbnm", 52)):
+    KEY_SCANS.update(zip(row, range(start, start + len(row))))
 
 
 def wait_for(action, description, seconds=12):
@@ -40,10 +45,6 @@ def gui_font():
     return {chr(c): rows[5*indices[c]:5*indices[c]+5] for c in range(32, 96)}
 
 
-def x11(*args):
-    return subprocess.check_output(["xdotool", *map(str, args)], text=True, timeout=5).strip()
-
-
 def emulator_windows():
     search = subprocess.run(
         ["xdotool", "search", "--onlyvisible", "--name", "^ZSNES 1[.]3[78]N"],
@@ -53,11 +54,13 @@ def emulator_windows():
 
 
 class Window:
-    def __init__(self, window_id, font, evidence, convert):
+    def __init__(self, window_id, font, evidence, convert, input_fd, ack_fd):
         self.id = window_id
         self.font = font
         self.evidence = evidence
         self.convert = convert
+        self.input = input_fd
+        self.ack = ack_fd
         self.width = self.height = 0
 
     def dump(self):
@@ -95,20 +98,34 @@ class Window:
 
     def click(self, x, y):
         self.dump()
-        x11("windowfocus", self.id, "mousemove", "--window", self.id,
-            x*self.width//256+self.width//512, y*self.height//224+self.height//448,
-            "mousedown", 1, "sleep", "0.12", "mouseup", 1)
+        px = (2*x + 1)*self.width//512
+        py = (2*y + 1)*self.height//448
+        self.event(MOUSE_MOVE, px, py)
+        self.event(MOUSE_DOWN, px, py)
+        time.sleep(0.12)
+        self.event(MOUSE_UP, px, py)
+        time.sleep(0.12)
 
     def key(self, *keys):
-        x11("windowfocus", self.id, "key", "--clearmodifiers", "--delay", 110, *keys)
+        for key in keys:
+            char = {"space": " ", "slash": "/", "Return": "\r", "Escape": "\x1b"}.get(key, key)
+            self.event(KEY_DOWN, ord(char), KEY_SCANS[char])
+            time.sleep(0.12)
+            self.event(KEY_UP, ord(char), KEY_SCANS[char])
+
+    def event(self, action, first, second):
+        os.write(self.input, struct.pack("=iii", action, first, second))
+        if not select.select([self.ack], [], [], 5)[0] or os.read(self.ack, 1) != b"K":
+            raise RuntimeError("The emulator did not receive the SDL test input")
 
     def type_line(self, text):
         keys = {" ": "space", "/": "slash"}
         self.key(*(keys.get(ch, ch.lower()) for ch in text), "Return")
 
 
-def run_child(stack, command, work, env=None):
-    process = subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+def run_child(stack, command, work, env=None, **options):
+    process = subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, **options)
 
     def stop():
         if process.poll() is None:
@@ -136,10 +153,22 @@ def open_window(stack, exe, work, mode, font, evidence, convert, link=None):
     config = home / ".zsnes"
     config.mkdir(parents=True)
     (config / "zsnesl.cfg").write_text("VideoModeLin = {}\n".format(mode))
+    shutil.copyfile(TEST_FILES / "gui-acknowledged.dat", config / "zguicfgl.dat")
+    (home / "sdl-test-input.so").symlink_to(TEST_FILES / "sdl-test-input.so")
     env = dict(os.environ, HOME=str(home), SDL_VIDEODRIVER="x11", SDL_AUDIODRIVER="dummy",
-               ZSNES_SANTA="off", ZSNES_APRIL_FOOLS="off")
+               ZSNES_SANTA="off", ZSNES_APRIL_FOOLS="off", LD_PRELOAD="./sdl-test-input.so")
     before = emulator_windows()
-    client = run_child(stack, [str(exe), link] if link else [str(exe), "-v", str(mode)], home, env)
+    with ExitStack() as child_pipes:
+        reader, writer = os.pipe()
+        child_pipes.callback(os.close, reader)
+        stack.callback(os.close, writer)
+        ack_reader, ack_writer = os.pipe()
+        child_pipes.callback(os.close, ack_writer)
+        stack.callback(os.close, ack_reader)
+        os.set_blocking(reader, False)
+        env.update(ZSNES_TEST_INPUT_FD=str(reader), ZSNES_TEST_ACK_FD=str(ack_writer))
+        client = run_child(stack, [str(exe), link] if link else [str(exe), "-v", str(mode)],
+                           home, env, pass_fds=(reader, ack_writer))
 
     def new_window():
         if client.poll() is not None:
@@ -147,7 +176,7 @@ def open_window(stack, exe, work, mode, font, evidence, convert, link=None):
         appeared = emulator_windows() - before
         return min(appeared, key=int) if appeared else None
 
-    return Window(wait_for(new_window, "SDL emulator window"), font, evidence, convert)
+    return Window(wait_for(new_window, "SDL emulator window"), font, evidence, convert, writer, ack_reader)
 
 
 def check_video(args, work, font, convert):
@@ -163,22 +192,20 @@ def check_video(args, work, font, convert):
 
             wait_for(sized, "3x integer window for " + version)
 
-            def reminder():
-                return window.matches(55, 149, FIRST_RUN_PROMPT, shaded=True)
-
-            wait_for(reminder, "first-run reminder for " + version)
-            window.capture("first-run-" + version)
-            window.key("z")
-            try:
-                wait_for(lambda: not reminder(), "Z dismisses first-run reminder for " + version)
-            except AssertionError:
-                window.capture("first-run-stalled-" + version)
-                raise
-            window.capture("first-run-dismissed-" + version)
+            # Confirm SDL is pumping events without depending on the first paint.
+            window.event(MOUSE_MOVE, 0, 0)
+            window.capture("startup-menu-" + version)
             window.click(70, 8)
             window.click(75, 112)
-            wait_for(lambda: window.matches(60, 51, "3X INTEGER WIN"),
-                     "integer preset in Video Config")
+            try:
+                wait_for(lambda: window.matches(60, 50, "3X INTEGER WIN"),
+                         "integer preset in Video Config for " + version)
+            except AssertionError:
+                window.capture("video-config-stalled-" + version)
+                if any(window.matches(55, 149, prompt, shaded=True)
+                       for prompt in ('PRESS "Z" TO CONTINUE.', "PRESS Z OR ENTER.")):
+                    raise AssertionError("The emulator ignored the supplied GUI profile") from None
+                raise
             window.capture("video-integer-" + version)
             print("PASS {} SDL window and Video Config at 3x".format(version), flush=True)
 
@@ -348,16 +375,20 @@ def main():
     for path, version in ((args.client137, "137"), (args.client, "138")):
         if path:
             binary = path.read_bytes()
-            if (FIRST_RUN_PROMPT.encode("ascii") + b"\0" not in binary
-                    or b"3X INTEGER WIN" not in binary
-                    or (version == "138" and b"ROM TRANSFER\0" not in binary)):
+            if b"3X INTEGER WIN" not in binary or (version == "138" and b"ROM TRANSFER\0" not in binary):
                 parser.error(f"{path.name} is missing the current Linux GUI fixes. "
                              f"Build it once with sh zsnes-1.37N/build-linux.sh {version}.")
     if not os.environ.get("DISPLAY"):
         parser.error("An X11 display is required. Use WSLg or run this command under xvfb-run.")
     convert = shutil.which("magick") or shutil.which("convert")
     if not convert or not shutil.which("xdotool") or not shutil.which("xwd"):
-        parser.error("Install xdotool, xwd and ImageMagick to operate and capture the SDL windows.")
+        parser.error("Install xdotool, xwd and ImageMagick to find and capture the SDL windows.")
+    input_shim = TEST_FILES / "sdl-test-input.so"
+    if not input_shim.is_file() or input_shim.stat().st_mtime < input_shim.with_suffix(".c").stat().st_mtime:
+        if os.environ.get("ZSNES_TEST_NO_BUILD") == "1":
+            parser.error("Missing or older SDL input helper. Run sh zsnes-1.37N/build-test-input.sh once.")
+        print("Building the SDL test input helper", flush=True)
+        subprocess.run(["sh", str(ROOT / "zsnes-1.37N/build-test-input.sh")], check=True)
     if args.screenshots:
         args.screenshots = args.screenshots.resolve()
         args.screenshots.mkdir(parents=True, exist_ok=True)

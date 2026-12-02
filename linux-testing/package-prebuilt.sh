@@ -28,6 +28,7 @@ zlinker=$bundle/zlinker-rs
 for version in 137 138; do
     sh "$repo/zsnes-1.37N/build-linux.sh" "$version"
 done
+sh "$repo/zsnes-1.37N/build-test-input.sh"
 cargo build --manifest-path "$zlinker/Cargo.toml" --target-dir "$work/rust" \
     --bin zlinker-rs --release --locked --offline
 install -D -m 755 "$work/rust/release/zlinker-rs" "$zlinker/target/release/zlinker-rs"
