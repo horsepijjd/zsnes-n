@@ -18,6 +18,8 @@
 
 ## Testing
 
+Use `sh test-linux.sh --gui --emulator-only` to run the prebuilt SDL clients under Linux or WSLg. With prebuilt ZLinker and a ZBattle II checkout beside ZSNES-N, `sh test-linux.sh --gui` also exercises the lobby and waiting-game browser. [Linux GUI test guide](zsnes-1.37N/LINUX-GUI.md)
+
 On Linux, run `sh test-linux.sh --emulator-only` for the client builds and native tests. Place the `zlinker-rs` and `ZBattle-II` checkouts beside this checkout and run `sh test-linux.sh` for the integrated server tests. Use `ZLINKER_RS_DIR` and `ZBATTLE_II_DIR` to use other paths.
 
 On an interactive Windows desktop, build both Windows clients in an x86 MSVC developer shell and run `.\zsnes-1.37N\test-windows.ps1 -ScreenshotDir screenshots` with Python 3 and Rust on `PATH`. The desktop suite tests the room selector, directory details, ROM transfer and progress bar, and multiplayer across TCP and UDP.

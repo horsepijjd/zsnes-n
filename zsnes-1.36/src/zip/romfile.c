@@ -24,7 +24,7 @@ DWORD ZOpenFile(void)
     for (h = 0; h < 16 && (FILEHANDLE[h] || images[h].data); ++h) {}
     if (h == 16 || ZOpenMode > 2) return 0xffffffff;
     if (UseZipPatch && !ZOpenMode && (images[h].size = TakeZipPatch(&images[h].data)) != 0) return h;
-#if defined(ZSNES_138N) && defined(_WIN32)
+#if defined(ZSNES_138N) && (defined(_WIN32) || defined(__LINUX__))
     if (!ZOpenMode) {
         extern unsigned CartOpen(const char *, unsigned char **);
         images[h].size = CartOpen((const char *)ZOpenFileName, &images[h].data);

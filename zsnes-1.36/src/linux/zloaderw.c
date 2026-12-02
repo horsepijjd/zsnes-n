@@ -34,7 +34,6 @@ extern void DosExit(void);
 extern void ConvertJoyMap1(void);
 extern void ConvertJoyMap2(void);
 extern void displayparams(void);
-extern void makeextension(void);
 
 extern unsigned char	Palette0, SPC700sh, OffBy1Line, DSPDisable,
 			MMXSupport, Force8b, ForcePal, ForceNTSC, GUIClick, MouseDis,
@@ -43,9 +42,10 @@ extern unsigned char	Palette0, SPC700sh, OffBy1Line, DSPDisable,
 			debugger, enterpress, finterleave, frameskip,
 			gammalevel, guioff, per2exec, pl1contrl, pl2contrl,
 			romtype, scanlines, showallext, smallscreenon, soundon,
-			spcon, vsyncon, DisplayS, fname, filefound, SnowOn,
+			spcon, vsyncon, DisplayS, filefound, SnowOn,
 			NetChatFirst,NetServer,NetNewNick,
 			NetFilename,TCPIPAddress,NetQuitAfter,UDPConfig;
+extern unsigned char fname[512];
 
 int getopt(int argc, char *const argv[], const char *optstring);
 extern char *optarg;
@@ -87,13 +87,34 @@ int my_atoi(char *nptr) {
 }
 
 extern void UnProtectMemory (void);
+#ifdef ZSNES_137N
+extern unsigned int NumVideoModes;
+extern unsigned char cfgcvidmode;
+static int command_video=-1;
+#endif
+#ifdef ZSNES_138N
+extern int PublicLaunch(const char *);
+#endif
 
 int main (int argc, char *argv[]) {
 	int opt,p,pp;
 
-	char *fvar;
+	size_t rom_length;
 
 	UnProtectMemory();
+#ifdef ZSNES_138N
+	if (argc == 2) {
+		int link = PublicLaunch(argv[1]);
+		if (link < 0) {
+			fputs("Invalid ZSNES netplay link.\n", stderr);
+			return 4;
+		}
+		if (link) {
+			zstart();
+			return 0;
+		}
+	}
+#endif
 	while((opt = getopt(argc, argv, "01:2:789a:c:d:ef:g:hijk:lmno:p:r:s:tuv:wyz?")) != -1) {
 		switch(opt) {
 			/* Palette 0 disable */
@@ -288,6 +309,11 @@ int main (int argc, char *argv[]) {
 			}
 
 			case 'v': {
+#ifdef ZSNES_137N
+				int mode = my_atoi(optarg);
+				if (mode < 0 || (unsigned)mode >= NumVideoModes) return 13;
+				command_video = mode;
+#else
 				if (strcmp(optarg,"8") == 0) {
 					V8Mode = 1;
 					pp++;
@@ -298,6 +324,7 @@ int main (int argc, char *argv[]) {
 					if (cvidmode > 10) return 13;
 					p++;
 				}
+#endif
 				break;
 			}
 
@@ -323,17 +350,15 @@ int main (int argc, char *argv[]) {
 		}
 	}
 
-	/* execute rom filename: file.x */
-	if  (optopt == '?')
-	{
-		if (argv[optind] != NULL)
-		{
-			fvar=&fname;
-			fvar[0] = strlen(argv[optind]);
-			strncpy(&fvar[1], argv[optind],127);
-			makeextension();
-		}
-	}
+    if (optind < argc) {
+        rom_length = strlen(argv[optind]);
+        if (rom_length == 0 || rom_length > 127) {
+            fputs("ROM filename must be between 1 and 127 bytes.\n", stderr);
+            return 4;
+        }
+        fname[0] = rom_length;
+        memcpy(fname + 1, argv[optind], rom_length + 1);
+    }
 
 	zstart();
 	return 0;
@@ -348,6 +373,9 @@ int pccmdline(void) {
 void ccmdline(void) {
 	int p = 0;
 
+#ifdef ZSNES_137N
+	if (command_video >= 0) cvidmode=cfgcvidmode=(unsigned char)command_video;
+#endif
 	p = pccmdline();
 	if (p == 0) return;
   
@@ -362,7 +390,7 @@ void ccmdline(void) {
 	}
   
 	if ((p > 9) && (p < 17)) {
-		printf(ers[p-10]);
+		fputs(ers[p-10], stdout);
 		DosExit();
 	}
 

@@ -61,6 +61,10 @@ OBJS=${CHIPSOBJ} ${CPUOBJ} ${WINOBJ} ${WINDOSOBJ} ${GUIOBJ} ${VIDEOBJ} ${ZIPOBJ}
 
 ifneq ($(filter 137 138,$(RELEASE)),)
 include release137.mk
+WINOBJ := $(filter-out linux/ztcp.o,$(WINOBJ)) win/ztcp.o
+ifeq ($(RELEASE),138)
+WINOBJ += win/public138.o win/netdirect.o win/netcart.o
+endif
 PORT_CFLAGS = $(NDEFS) -m32 -fno-pie -fcommon -std=gnu89
 PORT_LDFLAGS = -m32 -no-pie -lm
 endif
@@ -84,6 +88,8 @@ ${ZIPDIR}/zzip.o: ${ZIPDIR}/zzip.c ${ZIPDIR}/unzip.h
 fixsin.o: fixsin.c
 water.o: water.c
 smoke.o: smoke.c
+win/ztcp.o win/public138.o win/netdirect.o win/netcart.o: win/net_platform.h
+linux/sdlintrf.o: video/integer.inc
 ${VIDEODIR}/procvid.o: ${VIDEODIR}/procvid.asm macros.mac ${VIDEODIR}/copyvid.inc ${VIDEODIR}/2xsaimmx.inc
 ${CHIPDIR}/dsp1proc.o: ${CHIPDIR}/dsp1proc.asm macros.mac
 ${CHIPDIR}/sa1regs.o: ${CHIPDIR}/sa1regs.asm macros.mac\
@@ -180,8 +186,8 @@ uninstall:
 	rm -f @prefix@/bin/$(notdir @ZSNESEXE@) @prefix@/man/man5/zsnes.5
 
 clean:
-	rm -f ${CHIPDIR}/*.o  ${CPUDIR}/*.o  ${VIDEODIR}/*.o  ${GUIDIR}/*.o  ${DOSDIR}/*.o  ${WINDIR}/*.o  ${ZIPDIR}/*.o  *.o  @ZSNESEXE@
+	rm -f ${CHIPDIR}/*.o  ${CPUDIR}/*.o  ${VIDEODIR}/*.o  ${GUIDIR}/*.o  ${DOSDIR}/*.o  ${WINDIR}/*.o  ${ZIPDIR}/*.o  $(filter win/%.o,$(OBJS)) *.o  @ZSNESEXE@
 
 distclean:
-	rm -f ${CHIPDIR}/*.o  ${CPUDIR}/*.o  ${VIDEODIR}/*.o  ${GUIDIR}/*.o  ${DOSDIR}/*.o  ${WINDIR}/*.o  ${ZIPDIR}/*.o  *.o  @ZSNESEXE@ Makefile config.cache config.log config.status config.h
+	rm -f ${CHIPDIR}/*.o  ${CPUDIR}/*.o  ${VIDEODIR}/*.o  ${GUIDIR}/*.o  ${DOSDIR}/*.o  ${WINDIR}/*.o  ${ZIPDIR}/*.o  $(filter win/%.o,$(OBJS)) *.o  @ZSNESEXE@ Makefile config.cache config.log config.status config.h
 

@@ -6,7 +6,7 @@ Run `zsnes138n.exe`, open **Netplay → Internet**, enter your nickname, server 
 
 The public lobby appears inside the ZSNES GUI when the server identifies itself with `HELLO`. The title shows the connected address and port. The chat, game list, and selected game's details each have a ZSNES scrollbar. Select a row to read the full name, settings, and controller assignments below it. Click **Join**, double-click the row, or press Enter with the list focused. Enter in the chat entry sends your message. Tab switches between the entry and the list. **Misc → GUI Options → OLD NETPLAY UI** switches to chat-only mode immediately. Joining a room assigns a free controller and shows the room's controller and save controls. After leaving a loaded game, use the five lobby checkboxes to choose controllers for solo play. Use **Game → Load** to select a cartridge.
 
-Type `/CREATE room name` or load a ROM from the public lobby to create a room. Type `/S` to start a ROM-assigned room, including a one-player game. Each client checks its local ROM before the server releases the save and checksum barriers. Use `/L` to leave. A duplicate nickname at login prompts for `/NICK newname`. An existing player who changes to an occupied nickname is disconnected. [Server commands and configuration](../../zlinker-rs/PUBLIC.md)
+Type `/CREATE room name` or load a ROM from the public lobby to create a room. Type `/S` to start a ROM-assigned room, including a one-player game. Each client checks its local ROM before the server releases the save and checksum barriers. Use `/L` to leave. A duplicate nickname at login prompts for `/NICK newname`. An existing player who changes to an occupied nickname is disconnected. The separate zlinker-rs checkout documents the server commands and configuration in `PUBLIC.md`.
 
 The public server measures a round trip and converts it to frames. For example, 100 ms is six frames at 60 Hz. Updated 1.38N clients exchange input every vblank when everyone in the room supports it. Rooms with older clients keep the legacy input cadence. Direct hosts estimate delay during the native handshake. You can still set a delay manually. See the [1.37N guide](../zsnes-1.37N/README.md) for save directories, movies, integer video modes and holiday settings.
 
@@ -22,7 +22,9 @@ Use `/UCCN2` for an ordinary UDP connection or `/TSCN2 ALICE "C:\Games\SNES"` to
 
 ## Build and verify
 
-In an x86 MSVC developer shell, run `.\zsnes-1.38N\build.ps1 -Assembler yasm`. Build DOS with `.\zsnes-1.37N\build-dos.ps1 -Release 138` and DJGPP. Build Linux with `sh zsnes-1.37N/build-linux.sh 138` and a 32-bit SDL 1.2 development environment. The built-in room selector and protocol-link handler are Windows features.
+In an x86 MSVC developer shell, run `.\zsnes-1.38N\build.ps1 -Assembler yasm`. Build DOS with `.\zsnes-1.37N\build-dos.ps1 -Release 138` and DJGPP. Build Linux with `sh zsnes-1.37N/build-linux.sh 138` and a 32-bit SDL 1.2 development environment.
+
+The Linux SDL build uses the public lobby, ZBattle II lists and details, direct TCP and UDP handoff, latency estimate, ROM transfer, and progress controls. Linux accepts `zsnes://` links as arguments, for example `./zsnes-1.38N/zsnes138n-linux 'zsnes://play.example.org:7845/game/7/udp'`. The integer video presets are available under **Config → Video**. The [Linux GUI test guide](../zsnes-1.37N/LINUX-GUI.md) covers prebuilt clients, WSLg, and screenshot capture.
 
 The Windows build produces `zsnes138n.exe`. The Linux build produces `zsnes138n-linux`, an i386 executable that needs the 32-bit SDL 1.2 runtime. The DOS build produces `zs138dos.exe` and requires DPMI to run.
 

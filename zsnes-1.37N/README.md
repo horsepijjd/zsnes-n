@@ -55,6 +55,10 @@ The multiplayer test generates its own ROM, reads the SNES controller registers 
 
 From the repository root, run `sh zsnes-1.37N/build-linux.sh` on Linux or `wsl.exe --exec sh zsnes-1.37N/build-linux.sh` from PowerShell. The script needs GCC with 32-bit libc, SDL 1.2 and zlib development files for i386, GNU Make, and Yasm or NASM. It builds the SDL software renderer, writes `zsnes-1.37N/zsnes137n-linux`, and runs the command-line help as a startup check.
 
+The Linux **Config → Video** menu includes 3× through 9× integer windows, 720p through 2160p integer presets, and desktop integer fullscreen. The software presets start at mode 4 in the standard SDL build. Select them by name in the menu or pass the mode number with `-v`. Fixed-scale windows adjust for 239-line overscan. Even scales use the doubled SNES raster for high-resolution modes. The integer presets use unfiltered pixels.
+
+Run `sh test-linux.sh --gui --emulator-only` to test prebuilt clients on a Linux desktop, WSLg or Xvfb. The [Linux GUI test guide](LINUX-GUI.md) lists the optional netplay checks and screenshot settings.
+
 In PowerShell, run `.\zsnes-1.37N\build-dos.ps1` with Windows-hosted DJGPP, GNU Make, and NASM or Yasm. Use `-Djgpp`, `-Make`, and `-Assembler` for tools outside their default locations. The script builds in a temporary tree and writes `zsnes-1.37N/zs137dos.exe` for a DOS environment with DPMI. Both builds include the in-memory ROM reader. The supplied build scripts use BMP for screenshots.
 
 ## Security and compatibility

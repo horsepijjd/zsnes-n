@@ -23,4 +23,12 @@ void sw_end();
 void sw_clearwin();
 void sw_drawwin();
 
+#ifdef ZSNES_137N
+struct IntegerVideoMode {
+    unsigned short width, height, scale, fullscreen;
+};
+extern const struct IntegerVideoMode *SDLIntegerMode;
+int SDLIntegerScale(int width,int height,int rows);
+#endif
+
 #endif

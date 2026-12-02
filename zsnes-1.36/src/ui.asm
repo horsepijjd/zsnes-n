@@ -59,6 +59,12 @@ SECTION .text
 
 NEWSYM zstart
 	call StartUp
+%ifdef __LINUX__
+    cmp byte[fname],0
+    je .no_rom_arg
+    call makeextension
+.no_rom_arg
+%endif
 
 	mov edx,mydebug
 	call PrintStr

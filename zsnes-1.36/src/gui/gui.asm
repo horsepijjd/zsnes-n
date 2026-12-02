@@ -66,12 +66,16 @@
 %ifdef ZSNES_138N
 %ifdef __WIN32__
 %define PUBLIC_SELECTOR 1
+%elifdef __LINUX__
+%define PUBLIC_SELECTOR 1
+%endif
+%endif
+%ifdef PUBLIC_SELECTOR
 EXTSYM CartProgress,CartSending
 EXTSYM PublicInLobby,PublicDrawLobby,PublicLobbyClick,PublicLobbyInput,PublicPollLobby
 EXTSYM PublicChatTop,PublicChatCount,PublicGameTop,PublicGameCount,PublicDetailTop,PublicDetailCount
 EXTSYM DirectObserve
 EXTSYM PublicLobbyTitle,PublicJoinSelected,PublicDirectory,PublicWaiting,PublicDirectoryButton,PublicSwitchPending,PublicApplySwitch
-%endif
 %endif
 
 EXTSYM dssel, curblank, vidpastecopyscr, frameskip, newengen, vsyncon, cantinitmodem
@@ -943,7 +947,7 @@ NEWSYM GUIRestoreVars
     mov al,[GUIScreenScale]
     mov [ScreenScale],al
 %ifdef ZSNES_138N
-%ifdef __WIN32__
+%ifdef PUBLIC_SELECTOR
     EXTSYM PublicLinkPort
     mov eax,[PublicLinkPort]
     test eax,eax
@@ -2203,8 +2207,7 @@ NEWSYM StartGUI
     cmp dh,0
     jne .received
     mov dl,1
-%ifdef ZSNES_138N
-%ifdef __WIN32__
+%ifdef PUBLIC_SELECTOR
     cmp byte[ViewPending],0
     je .received
     cmp byte[RemoteCommand],1
@@ -2231,7 +2234,6 @@ NEWSYM StartGUI
     call SendPacket
     mov byte[ViewPending],0
     popad
-%endif
 %endif
 .received
 %ifdef PUBLIC_SELECTOR

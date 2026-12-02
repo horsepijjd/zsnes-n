@@ -26,7 +26,11 @@ extern int SeasonalFlags(void);
 int UpdateSeasonalTitle(void)
 {
     int flags = SeasonalFlags();
+#ifdef ZSNES_138N
+    SDL_WM_SetCaption((flags & 2) ? "ZSNES 1.38N - April Fools" : "ZSNES 1.38N", "ZSNES");
+#else
     SDL_WM_SetCaption((flags & 2) ? "ZSNES 1.37N - April Fools" : "ZSNES 1.37N", "ZSNES");
+#endif
     return flags;
 }
 #endif
@@ -72,6 +76,18 @@ DWORD FirstVid = 1;
 
 extern BYTE GUIWFVID[];
 extern unsigned char cvidmode;
+#ifdef ZSNES_137N
+extern unsigned int IntegerModeStart, NumVideoModes;
+extern unsigned char cfgcvidmode, TCPIPStatus;
+extern unsigned short resolutn;
+extern const struct IntegerVideoMode IntegerModeTable[];
+const struct IntegerVideoMode *SDLIntegerMode;
+static int attempted_height;
+static int mouse_offset_x, mouse_offset_y;
+#ifdef ZSNES_138N
+extern int CartFastPoll(void);
+#endif
+#endif
 
 /* JOYSTICK AND KEYBOARD INPUT */
 SDL_Joystick *JoystickInput[5];
@@ -134,11 +150,29 @@ extern void gl_clearwin(void);
 
 static void adjustMouseXScale(void)
 {
+#ifdef ZSNES_137N
+    if (SDLIntegerMode) {
+        int width=256*SDLIntegerScale(WindowWidth,WindowHeight,224);
+        mouse_offset_x=((int)WindowWidth-width)/2;
+        MouseXScale=(MouseMaxX-MouseMinX)/width;
+        return;
+    }
+    mouse_offset_x=0;
+#endif
 	MouseXScale = (MouseMaxX - MouseMinX) / ((float) WindowWidth);
 }
 
 static void adjustMouseYScale(void)
 {
+#ifdef ZSNES_137N
+    if (SDLIntegerMode) {
+        int height=224*SDLIntegerScale(WindowWidth,WindowHeight,224);
+        mouse_offset_y=((int)WindowHeight-height)/2;
+        MouseYScale=(MouseMaxY-MouseMinY)/height;
+        return;
+    }
+    mouse_offset_y=0;
+#endif
 	MouseYScale = (MouseMaxY - MouseMinY) / ((float) WindowHeight);
 }
 
@@ -179,6 +213,13 @@ int Main_Proc(void)
 				break;
 
 			case SDL_MOUSEMOTION:
+#ifdef ZSNES_137N
+				if (SDLIntegerMode) {
+				    MouseX=(event.motion.x-mouse_offset_x)*MouseXScale+MouseMinX;
+				    MouseY=(event.motion.y-mouse_offset_y)*MouseYScale+MouseMinY;
+				}
+				else
+#endif
 				if (FullScreen)
 				{
 					MouseX += event.motion.xrel;
@@ -357,6 +398,9 @@ int Main_Proc(void)
 				break;
 #ifdef __OPENGL__
 			case SDL_VIDEORESIZE:
+#ifdef ZSNES_137N
+				if (SDLIntegerMode || !UseOpenGL) break;
+#endif
 				if(cvidmode != 16) {
 				    surface = SDL_SetVideoMode(WindowWidth, WindowHeight,
 					    BitDepth, surface->flags & ~SDL_RESIZABLE);
@@ -594,8 +638,8 @@ int saybitdepth()
 {
   int MyBitsPerPixel;
   const SDL_VideoInfo *info;
-  SDL_Init(SDL_INIT_VIDEO);
   info = SDL_GetVideoInfo();
+  if (!info) return 0;
   MyBitsPerPixel = info->vfmt->BitsPerPixel;
   switch (MyBitsPerPixel)
     {
@@ -610,7 +654,7 @@ int startgame(void)
 {
 	int status;
 
-	if (sdl_state != vid_null)
+	if (sdl_state == vid_null)
 	{
 		if (SDL_Init(SDL_INIT_AUDIO | SDL_INIT_TIMER |
 	        SDL_INIT_VIDEO) < 0)
@@ -620,6 +664,16 @@ int startgame(void)
 		}
 		sdl_state = vid_none;
 	}
+
+#ifdef ZSNES_137N
+	if (SDLIntegerMode && SDLIntegerMode->fullscreen) {
+	    const SDL_VideoInfo *info=SDL_GetVideoInfo();
+	    if (info && info->current_w>0 && info->current_h>0) {
+	        WindowWidth=info->current_w;
+	        WindowHeight=info->current_h;
+	    }
+	}
+#endif
 
 	if (sdl_state == vid_soft) sw_end();
 #ifdef __OPENGL__
@@ -706,6 +760,18 @@ void initwinvideo(void)
 		WindowWidth = 256;
 		WindowHeight = 224;
 
+#ifdef ZSNES_137N
+		SDLIntegerMode=NULL;
+		attempted_height=0;
+		if (cvidmode>=IntegerModeStart && cvidmode<NumVideoModes) {
+		    SDLIntegerMode=&IntegerModeTable[cvidmode-IntegerModeStart];
+		    FullScreen=SDLIntegerMode->fullscreen;
+		    UseOpenGL=0;
+		    WindowWidth=FullScreen?640:SDLIntegerMode->width;
+		    WindowHeight=FullScreen?480:SDLIntegerMode->height;
+		} else
+#endif
+		{
 		FullScreen = GUIWFVID[cvidmode];
 #ifdef __OPENGL__
 		UseOpenGL = 0;
@@ -766,18 +832,33 @@ void initwinvideo(void)
 				WindowHeight = 768;
 				break;
 		}
-		adjustMouseXScale();
-		adjustMouseYScale();
+		}
 	}
 
 	if (startgame() != TRUE)
 	{
+#ifdef ZSNES_137N
+		if (SDLIntegerMode) {
+		    cvidmode=cfgcvidmode=2;
+		    initwinvideo();
+		    return;
+		}
+#endif
 		/* Exit zsnes if SDL could not be initialized */
-		if (sdl_state == vid_null)
+		if (sdl_state == vid_null || !surface)
 			LinuxExit ();
 		else
 			return;
 	}
+
+#ifdef ZSNES_137N
+	if (SDLIntegerMode) {
+	    WindowWidth=SurfaceX;
+	    WindowHeight=SurfaceY;
+	}
+#endif
+	adjustMouseXScale();
+	adjustMouseYScale();
 
 	if (newmode == 1)
 		clearwin();
@@ -946,8 +1027,16 @@ void UpdateVFrame(void)
 {
 	/* rcg06172001 get menu animations running correctly... */
 	/*if (GUIOn2 == 1 && IsActivated == 0) SDL_WaitEvent(NULL);*/
-	if (GUIOn2 == 1 && IsActivated == 0)
-		SDL_Delay(100);  /* spare the CPU a little. */
+	if (GUIOn2 == 1 && IsActivated == 0) {
+#ifdef ZSNES_137N
+#ifdef ZSNES_138N
+		if (!CartFastPoll())
+#endif
+		    SDL_Delay(TCPIPStatus?1:100);
+#else
+		SDL_Delay(100);
+#endif
+	}
 
 	CheckTimers();
 	Main_Proc();
@@ -971,6 +1060,21 @@ void drawscreenwin(void)
 {
 	/* Just in case - DDOI */
 	if (sdl_state == vid_none) return;
+
+#ifdef ZSNES_137N
+	if (SDLIntegerMode && SDLIntegerMode->scale) {
+	    int height=(resolutn==239?239:224)*SDLIntegerMode->scale;
+	    if (height!=attempted_height && height!=(int)WindowHeight) {
+	        attempted_height=height;
+	        if (sw_start(SDLIntegerMode->width,height,BitDepth,0)) {
+	            WindowWidth=SurfaceX;
+	            WindowHeight=SurfaceY;
+	            adjustMouseXScale();
+	            adjustMouseYScale();
+	        }
+	    }
+	}
+#endif
 
 #ifdef __OPENGL__
 	if (UseOpenGL)

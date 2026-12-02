@@ -883,10 +883,39 @@ SECTION .data
 
 ; Total Number of Video Modes
 %ifdef __OPENGL__
-NEWSYM NumVideoModes, dd 17
+%define SDLBaseModes 17
 %else
-NEWSYM NumVideoModes, dd 4
+%define SDLBaseModes 4
 %endif
+%ifdef ZSNES_137N
+%include "video/integer.inc"
+NEWSYM IntegerModeStart, dd SDLBaseModes
+NEWSYM IntegerModeTable
+    IntegerModes ModeGeometry
+IntegerModeCount equ ($-IntegerModeTable)/8
+NEWSYM NumVideoModes, dd SDLBaseModes+IntegerModeCount
+%macro SDLIntegerFlag 5
+    %if IntegerFlag == 2
+        db %5
+    %else
+        db IntegerFlag
+    %endif
+%endmacro
+%else
+NEWSYM NumVideoModes, dd SDLBaseModes
+%endif
+
+%macro SDLVideoFlags 18
+    db %2,%3,%4,%5
+%ifdef __OPENGL__
+    db %6,%7,%8,%9,%10,%11,%12,%13,%14,%15,%16,%17,%18
+%endif
+%ifdef ZSNES_137N
+    %define IntegerFlag %1
+    IntegerModes SDLIntegerFlag
+    %undef IntegerFlag
+%endif
+%endmacro
 
 ; GUI Video Mode Names - Make sure that all names are of the same length
 ; and end with a NULL terminator
@@ -910,29 +939,51 @@ db '800x600  OGL WIN ',0  ;14
 db '1024x768 OGL WIN ',0  ;15
 db 'VARIABLE OGL WIN ',0  ;16 
 %endif	
+%ifdef ZSNES_137N
+    IntegerModes ModeName
+%endif
 
 ; Video Mode Feature Availability (1 = Available, 0 = Not Available)
 ; Left side starts with Video Mode 0
 ; vid mode column = 0,1,2,3,4,5,6,7,8,9,0,1,2,3,4,5,6 
-NEWSYM GUI16VID, db 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1       ; 16-bit mode
-NEWSYM GUINGVID, db 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1       ; New Graphics Mode Available
-NEWSYM GUISLVID, db 0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1       ; Scanlines
-NEWSYM GUIINVID, db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Interpolation
-NEWSYM GUII2VID, db 0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Interpolation(w)
-NEWSYM GUIEAVID, db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Eagle
-NEWSYM GUIIEVID, db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; (Interp | Eagle)
-NEWSYM GUIFSVID, db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Full Screen
-NEWSYM GUIWSVID, db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; (Full Scr. | Wide Scr.)
-NEWSYM GUISSVID, db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Small Screen
-NEWSYM GUITBVID, db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Triple Buffering
-NEWSYM GUIHSVID, db 0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1       ; Half/Quarter Scanlines
-NEWSYM GUI2xVID, db 0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1       ; 2xSaI/Super Eagle Engines
-NEWSYM GUIM7VID, db 0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1       ; ?Mode 7 video thing?
-NEWSYM GUIWFVID, db 0,1,0,1,0,0,1,0,0,0,0,1,1,0,0,0,0       ; If Windows Full Screen
-NEWSYM GUIDSIZE, db 0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
-NEWSYM GUIRATIO, db 0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0
-NEWSYM GUIBIFIL, db 0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1       ; binlinear = 1, nearest = 0
-NEWSYM GUITBWVID, db 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Triple Buffering (Win)
+NEWSYM GUI16VID
+    SDLVideoFlags 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1       ; 16-bit mode
+NEWSYM GUINGVID
+    SDLVideoFlags 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1       ; New Graphics Mode Available
+NEWSYM GUISLVID
+    SDLVideoFlags 0,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1       ; Scanlines
+NEWSYM GUIINVID
+    SDLVideoFlags 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Interpolation
+NEWSYM GUII2VID
+    SDLVideoFlags 0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Interpolation(w)
+NEWSYM GUIEAVID
+    SDLVideoFlags 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Eagle
+NEWSYM GUIIEVID
+    SDLVideoFlags 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; (Interp | Eagle)
+NEWSYM GUIFSVID
+    SDLVideoFlags 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Full Screen
+NEWSYM GUIWSVID
+    SDLVideoFlags 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; (Full Scr. | Wide Scr.)
+NEWSYM GUISSVID
+    SDLVideoFlags 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Small Screen
+NEWSYM GUITBVID
+    SDLVideoFlags 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Triple Buffering
+NEWSYM GUIHSVID
+    SDLVideoFlags 0,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1       ; Half/Quarter Scanlines
+NEWSYM GUI2xVID
+    SDLVideoFlags 0,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1       ; 2xSaI/Super Eagle Engines
+NEWSYM GUIM7VID
+    SDLVideoFlags 0,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1       ; ?Mode 7 video thing?
+NEWSYM GUIWFVID
+    SDLVideoFlags 2,0,1,0,1,0,0,1,0,0,0,0,1,1,0,0,0,0       ; If Windows Full Screen
+NEWSYM GUIDSIZE
+    SDLVideoFlags 0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0
+NEWSYM GUIRATIO
+    SDLVideoFlags 0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0
+NEWSYM GUIBIFIL
+    SDLVideoFlags 0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1       ; binlinear = 1, nearest = 0
+NEWSYM GUITBWVID
+    SDLVideoFlags 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0       ; Triple Buffering (Win)
 	
 SECTION .text
 
@@ -1636,7 +1687,6 @@ NEWSYM TCPIPRecvPacket
     ret
 
 NEWSYM TCPIPDisconnect
-    call DeInitTCP
     cmp byte[TCPIPStatus],2
     jne .notserver
     call StopServer
@@ -1645,6 +1695,7 @@ NEWSYM TCPIPDisconnect
     jne .notclient
     call Disconnect
 .notclient
+    call DeInitTCP
     mov byte[TCPIPStatus],0
     ret
 

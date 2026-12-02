@@ -266,9 +266,9 @@ DWORD ZFileMKDir()
 #endif
 }
 
-extern char SRAMDir;
-extern char InitDir;
-extern char LoadDir;
+/* These buffers are defined in ui.asm. */
+extern char SRAMDir[512];
+extern char LoadDir[512];
 
 
 DWORD ZFileCHDir()
@@ -464,58 +464,53 @@ DWORD GetDate()
 #ifdef __LINUX__
 
 
-void obtaindir()
+void obtaindir(void)
 {
-	char *cfgdir = NULL;
-	char *homedir = NULL;
-	DIR *tmp;
+    char cwd[sizeof SRAMDir];
+    char cfgdir[sizeof SRAMDir];
+    const char *homedir = getenv("HOME");
+    int length;
 
-	if ((homedir = (char *)getenv("HOME"))==NULL) {
-		homedir = (char *)malloc(128);
-		getcwd(homedir, 128);
-	}
-	cfgdir = (char *)malloc(strlen(homedir)+strlen("/.zsnes")+1);
-	strcpy(cfgdir, homedir);
-	strcat(cfgdir, "/.zsnes");
-	tmp = opendir(cfgdir);
-	if (tmp == NULL) {
-		MKPath = cfgdir;
-		ZFileMKDir();
-	} else {
-		closedir(tmp);
-	}
-//	strcpy(&InitDir, cfgdir);
-//	getcwd(&InitDir, 128);
-	if (SRAMDir == 0){
-		strcpy(&SRAMDir, cfgdir);
-	}
-	free(cfgdir);
-	if (LoadDir == 0) {
-		getcwd(&LoadDir, 128);
-	}
+    if (homedir == NULL || *homedir == '\0') {
+        homedir = getcwd(cwd, sizeof cwd);
+        if (homedir == NULL)
+            homedir = ".";
+    }
+
+    if (SRAMDir[0] == '\0') {
+        length = snprintf(cfgdir, sizeof cfgdir, "%s/.zsnes", homedir);
+        if (length >= 0 && (size_t)length < sizeof cfgdir &&
+            (mkdir(cfgdir, 0755) == 0 || errno == EEXIST)) {
+            strcpy(SRAMDir, cfgdir);
+        }
+    }
+    if (LoadDir[0] == '\0' && getcwd(LoadDir, 128) == NULL)
+        LoadDir[0] = '\0';
 }
 
-extern char fnamest, fnames;
+extern char fnamest[512], fnames[512];
+extern unsigned int statefileloc;
 
 void GetFilename()
 {
-	char *tmp = &fnamest;
-	char size;
+	char *tmp = fnamest;
+	size_t size;
 
 	*tmp = '/';
 	while (*tmp!=0) tmp++;
 	while (*tmp!='/') tmp--;
-	size = (strlen(tmp)-1) & 0xFF;
-	strcpy(&fnamest, tmp);
-	fnamest = size;
+	size = strlen(tmp);
+	statefileloc -= tmp - fnamest;
+	memmove(fnamest, tmp, size + 1);
+	fnamest[0] = size - 1;
 
-	tmp = &fnames;
+	tmp = fnames;
 	*tmp = '/';
 	while (*tmp!=0) tmp++;
 	while (*tmp!='/') tmp--;
-	size = (strlen(tmp)-1) & 0xFF;
-	strcpy(&fnames, tmp);
-	fnames = size;
+	size = strlen(tmp);
+	memmove(fnames, tmp, size + 1);
+	fnames[0] = size - 1;
 }
 
 char *olddir = NULL;

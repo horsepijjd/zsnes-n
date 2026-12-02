@@ -1,11 +1,5 @@
-/* Public lobby for the Windows client. The emulator thread owns these controls. */
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#if defined(_MSC_VER) && _MSC_VER <= 1200
-#include <nettypes.h>
-#endif
-#include <windows.h>
+/* The emulator thread owns the public lobby and directory controls. */
+#include "net_platform.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -43,10 +37,18 @@ static unsigned long detail_id;
 static int cursor = -1, list_focus, chat_first;
 static unsigned incoming_len;
 static char history[HISTORY][WIDTH + 1];
-static DWORD probe_start, peer_rtt, refresh, last_click;
+static NetMillis probe_start, peer_rtt, refresh, last_click;
 static int awaiting_peer;
 extern unsigned char PublicFrame60;
 static unsigned long clicked_id;
+static NetMillis double_click_time(void)
+{
+#ifdef __LINUX__
+    return 500;
+#else
+    return GetDoubleClickTime();
+#endif
+}
 extern void PublicLegacyChat(const char *s);
 extern void PublicDrawText(int x, int y, int colour, const char *s);
 
@@ -65,12 +67,12 @@ void PublicDisconnectView(void) {
 }
 
 void PeerTimerStart(void) {
-    probe_start = GetTickCount();
+    probe_start = NetTicks();
     awaiting_peer = 1;
 }
 void PeerTimerReceived(void) {
     if (awaiting_peer) {
-        peer_rtt = GetTickCount() - probe_start;
+        peer_rtt = NetTicks() - probe_start;
         awaiting_peer = 0;
     }
 }
@@ -78,27 +80,38 @@ int PeerDefaultDelay(void) {
     unsigned hz = PublicFrame60 ? 60 : 30;
     if (peer_rtt >= 1000)
         return 19;
-    return max(1, min(19, (int)((peer_rtt * hz + 999) / 1000)));
+    {
+        unsigned frames = (peer_rtt * hz + 999) / 1000;
+        return frames == 0 ? 1 : frames > 19 ? 19 : frames;
+    }
 }
 
 /* Dynamically resolve IPv6 APIs so the IPv4 path remains available on old Winsock. */
 SOCKET PublicConnectSocket(const char *host, unsigned port, int udp) {
+#ifdef __LINUX__
+    struct addrinfo hints, *addresses, *a;
+#define resolve getaddrinfo
+#define release freeaddrinfo
+#else
     HMODULE ws = GetModuleHandleA("ws2_32.dll");
     typedef int(WSAAPI * Resolve)(PCSTR, PCSTR, const ADDRINFOA *, PADDRINFOA *);
     typedef void(WSAAPI * Release)(PADDRINFOA);
     Resolve resolve = ws ? (Resolve)GetProcAddress(ws, "getaddrinfo") : NULL;
     Release release = ws ? (Release)GetProcAddress(ws, "freeaddrinfo") : NULL;
     ADDRINFOA hints, *addresses, *a;
+#endif
     SOCKET sock = INVALID_SOCKET;
     char service[8], unbracketed[256];
     size_t len = strlen(host);
     sprintf(endpoint_port, ":%u", port);
     if (strchr(host, ':') && host[0] != '[')
-        _snprintf(endpoint, sizeof(endpoint) - 1, "[%.253s]", host);
+        sprintf(endpoint, "[%.253s]", host);
     else
-        lstrcpynA(endpoint, host, sizeof(endpoint));
+        sprintf(endpoint, "%.287s", host);
+#ifndef __LINUX__
     if (!resolve || !release)
         return INVALID_SOCKET;
+#endif
     if (len > 2 && len < sizeof(unbracketed) && host[0] == '[' && host[len - 1] == ']') {
         memcpy(unbracketed, host + 1, len - 2);
         unbracketed[len - 2] = 0;
@@ -114,12 +127,16 @@ SOCKET PublicConnectSocket(const char *host, unsigned port, int udp) {
         sock = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (sock == INVALID_SOCKET)
             continue;
-        if (!connect(sock, a->ai_addr, (int)a->ai_addrlen))
+        if (!connect(sock, a->ai_addr, (NetAddrLen)a->ai_addrlen))
             break;
         closesocket(sock);
         sock = INVALID_SOCKET;
     }
     release(addresses);
+#ifdef __LINUX__
+#undef resolve
+#undef release
+#endif
     return sock;
 }
 
@@ -146,6 +163,14 @@ static void queue_command(const char *s) {
 }
 
 static int clamp(int i, int limit) { return i < 0 || limit < 0 ? 0 : i > limit ? limit : i; }
+
+static void copy_text(char *dest, const char *text, size_t capacity)
+{
+    size_t length = strlen(text);
+    if (length >= capacity) length = capacity - 1;
+    memcpy(dest, text, length);
+    dest[length] = 0;
+}
 void PublicAppendChat(const char *s) {
     int follow = PublicChatTop + CHAT_ROWS >= PublicChatCount;
     size_t len;
@@ -185,7 +210,7 @@ static void select_row(int i) {
     if (old != cursor) {
         PublicDetailTop = PublicDetailCount = 0;
         reading_details = 0;
-        refresh = GetTickCount() - 2000;
+        refresh = NetTicks() - 2000;
     }
     if (cursor < PublicGameTop)
         PublicGameTop = clamp(cursor, PublicGameCount);
@@ -262,12 +287,12 @@ void PublicLobbyClick(int x, int y) {
         return;
     if (y >= start && y < start + 8 * rows) {
         int i = PublicGameTop + (y - start) / 8;
-        DWORD now = GetTickCount();
+        NetMillis now = NetTicks();
         list_focus = 1;
         if (i < PublicGameCount) {
             unsigned long id = tables[table][i].id;
             select_row(i);
-            if (last_click && now - last_click <= GetDoubleClickTime() && clicked_id == id) {
+            if (last_click && now - last_click <= double_click_time() && clicked_id == id) {
                 PublicJoinSelected();
                 last_click = 0;
             } else {
@@ -283,8 +308,9 @@ void PublicLobbyClick(int x, int y) {
 /* Details arrive as an atomic snapshot for one selected game. */
 static void detail_line(const char *s) {
     while (*s && detail_pending < 48) {
-        size_t n = min(strlen(s), WIDTH);
+        size_t n = strlen(s);
         char *row = details[1 - detail_table][detail_pending++];
+        if (n > WIDTH) n = WIDTH;
         memcpy(row, s, n);
         row[n] = 0;
         s += n;
@@ -313,7 +339,8 @@ void PublicDrawLobby(int blink) {
         return;
     }
     {
-        int n = min(6,(int)strlen(password));
+        int n = (int)strlen(password);
+        if (n > 6) n = 6;
         memset(shown,'*',n);
         shown[n] = 0;
         if (password_focus && blink) strcat(shown,"_");
@@ -336,7 +363,8 @@ void PublicDrawLobby(int blink) {
         const struct GameRow *r = &tables[table][cursor];
         const char *name = r->name;
         for (i = 0; *name; ++i) {
-            size_t n = min(strlen(name), WIDTH);
+            size_t n = strlen(name);
+            if (n > WIDTH) n = WIDTH;
             memcpy(shown, name, n);
             shown[n] = 0;
             PublicDrawText(7, 132 + i * 8, 217, shown);
@@ -350,7 +378,7 @@ void PublicDrawLobby(int blink) {
 }
 
 void PublicPollLobby(void) {
-    DWORD now = GetTickCount();
+    NetMillis now = NetTicks();
     CartPoll();
     DirectPoll();
     if (PublicDirectory && cursor>=0 && !PublicDetailCount && !ViewPending[0] && now-refresh>=500) {
@@ -413,14 +441,14 @@ void PublicView(const char *s) {
         return;
     }
     if (*s == 'N') {
-        lstrcpynA((char *)ChatNick, s + 1, 16);
+        copy_text((char *)ChatNick, s + 1, 16);
         return;
     }
     if (!strcmp(s, "I") || !strcmp(s, "L")) {
         PublicInLobby = 1;
         admitted = *s == 'L';
         list_focus = 0;
-        refresh = GetTickCount() - 2000;
+        refresh = NetTicks() - 2000;
         if (admitted && link_join[0]) {
             queue_command(link_join);
             link_join[0] = 0;
@@ -438,7 +466,7 @@ void PublicView(const char *s) {
         char line[512], *parts[6], *next;
         int i;
         struct GameRow *r = &tables[1 - table][pending_count];
-        lstrcpynA(line, s + 1, sizeof(line));
+        copy_text(line, s + 1, sizeof(line));
         parts[0] = line;
         for (i = 1; i < 6; ++i) {
             next = strchr(parts[i - 1], '\t');
@@ -452,12 +480,12 @@ void PublicView(const char *s) {
         r->id = strtoul(parts[0], &next, 10);
         if (!*parts[0] || *next)
             return;
-        lstrcpynA(r->name, parts[1], sizeof(r->name));
+        copy_text(r->name, parts[1], sizeof(r->name));
         sprintf(r->summary, "%.9s  %.5s  %.3s  %.7s", parts[4], i == 6 ? parts[5] : "", parts[2], parts[3]);
         sprintf(r->display, "%-22.22s %-3.3s %-5.5s %c", parts[1], parts[2],
                 i == 6 ? parts[5] : "", *parts[3]);
         if (PublicDirectory) {
-            lstrcpynA(r->summary,parts[4],sizeof(r->summary));
+            copy_text(r->summary, parts[4], sizeof(r->summary));
             if (!PublicWaiting) {
                 char users[10];
                 char *total = i == 6 ? strchr(parts[5], '/') : NULL;

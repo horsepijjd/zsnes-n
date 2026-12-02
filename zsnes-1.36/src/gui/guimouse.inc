@@ -899,7 +899,12 @@ NEWSYM SwitchFullScreen
     ret
 .fullsc
 %ifdef ZSNES_137N
+%ifdef __LINUX__
+    EXTSYM IntegerModeStart
+    cmp eax,[IntegerModeStart]
+%else
     cmp al,33
+%endif
     jb .legacyfull
     mov eax,[NumVideoModes] ; desktop integer fullscreen is the last mode
     dec eax

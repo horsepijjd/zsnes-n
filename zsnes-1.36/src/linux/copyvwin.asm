@@ -37,6 +37,9 @@ NEWSYM NumBytesPerLine, resd 1     ; Total number of bytes per line (1024+AddEnd
 NEWSYM WinVidMemStart, resd 1
 SECTION .text
 
+%ifdef ZSNES_137N
+EXTSYM SDLIntegerRows
+%endif
 NEWSYM copy640x480x16bwin
     cmp byte[curblank],40h
     jne .startcopy
@@ -46,13 +49,18 @@ NEWSYM copy640x480x16bwin
     mov esi,[vidbuffer]
     mov edi,[WinVidMemStart]
     add esi,16*2+256*2+32*2
+    xor eax,eax
+%ifdef ZSNES_137N
+    mov dl,[SDLIntegerRows]
+    test dl,dl
+    jnz .raw
+%endif
     cmp byte[GUIOn],1
     je .not239
     cmp byte[resolutn],239
     jne .not239
     add esi,8*288*2
 .not239
-    xor eax,eax
     ; Check if interpolation mode
     cmp byte[FilteredGUI],0
     jne .yi
@@ -77,6 +85,7 @@ NEWSYM copy640x480x16bwin
     cmp byte[scanlines],2
     je near .quartscanlines
 
+.raw
     mov ebx,hirestiledat+1
     cmp byte[newengen],0
     je .loopa
@@ -811,7 +820,6 @@ HighResProc:
     add edi,16
     dec ecx
     jnz .mmxr2h2
-    popad
     ret
 
 Process2xSaIwin:

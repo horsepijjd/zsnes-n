@@ -81,16 +81,24 @@
 //   In-game chat will be moved to a separate packet in TCP/IP
 
 #include <stdio.h>
-#include <time.h>
-#include <windows.h>
-#include <winsock.h>
+#include "net_platform.h"
+
+#ifdef __LINUX__
+typedef unsigned int UINT;
+typedef struct sockaddr_in SOCKADDR_IN;
+typedef struct sockaddr *LPSOCKADDR;
+typedef struct hostent HOSTENT, *LPHOSTENT;
+typedef struct in_addr *LPIN_ADDR;
+#define CopyMemory memcpy
+#define MessageBox(window,text,title,flags) fprintf(stderr,"%s: %s\n",title,text)
+#endif
 
 #ifdef ZSNES_138N
 extern SOCKET PublicConnectSocket(const char *, unsigned, int);
 extern unsigned char PublicReason[];
 static int connected_udp, host_shared_port, direct_accepted;
 extern SOCKET DirectTake(void);
-static int public_sendto(SOCKET s,const char *p,int n,int flags,const struct sockaddr *to,int size) {
+static int public_sendto(SOCKET s,const void *p,int n,int flags,const struct sockaddr *to,int size) {
    return connected_udp ? send(s,p,n,flags) : sendto(s,p,n,flags,to,size);
 }
 #define sendto public_sendto
@@ -144,11 +152,18 @@ int PacketCounter=0;
 unsigned char CLatencyVal=0;
 
 
-SOCKET   gamesocket;    /* tcp socket for the game */
-SOCKET   serversocket;  /* tcp socket when the server is listening */
+SOCKET   gamesocket=INVALID_SOCKET;    /* tcp socket for the game */
+SOCKET   serversocket=INVALID_SOCKET;  /* tcp socket when the server is listening */
 
-SOCKET   ugamesocket;    /* udp socket sending */
-SOCKET   userversocket;  /* udp socket listening */
+SOCKET   ugamesocket=INVALID_SOCKET;    /* udp socket sending */
+SOCKET   userversocket=INVALID_SOCKET;  /* udp socket listening */
+
+static void CloseUdp(void)
+{
+   if (ugamesocket==userversocket) ugamesocket=INVALID_SOCKET;
+   NetClose(&ugamesocket);
+   NetClose(&userversocket);
+}
 
 SOCKADDR_IN    serveraddress; /* address of the server */
 SOCKADDR_IN    ugameaddress; /* address of the server */
@@ -162,6 +177,7 @@ char hostname[50] = "IP N/A";
 
 int SendData(int dsize,unsigned char *dptr);
 int GetData(int dsize,unsigned char *dptr);
+int GetLeftUDP(void);
 
 /**********************************************************\
 * Initialize the zsnes tcpip module                        *
@@ -174,25 +190,12 @@ int GetData(int dsize,unsigned char *dptr);
 int InitTCP()
 {
 
-   char blah[255];
-   WORD versionneeded = MAKEWORD(2,2);
-   WSADATA wsadata;
-
    UDPEnable=0;
 #ifdef ZSNES_138N
    connected_udp=0;
    host_shared_port=direct_accepted=0;
 #endif
-   /* Startup winsock */
-   WSAStartup(versionneeded, &wsadata);
-
-   /* Verify version number and exit on wrong version */
-   if (wsadata.wVersion != versionneeded)
-	{	
-      return(-1);
-	}
-	serversocket=INVALID_SOCKET;
-   return(0);
+   return NetStartup();
 }
 
 
@@ -205,7 +208,7 @@ int InitTCP()
 
 void DeInitTCP()
 {
-	WSACleanup();
+   NetCleanup();
 }
 
 /**********************************************************\
@@ -223,15 +226,15 @@ void GetUDPStatus() {
 
   if (!UDPEnable){
     blah[0]=0;
-    retval = send(gamesocket,blah,1,0);
+    retval = send(gamesocket,blah,1,NET_SEND_FLAG);
     gethostname(blah,255);
-    retval = send(gamesocket,blah,strlen(blah),0);
+    retval = send(gamesocket,blah,strlen(blah),NET_SEND_FLAG);
   }
   else {
     blah[0]=1;
-    retval = send(gamesocket,blah,1,0);
+    retval = send(gamesocket,blah,1,NET_SEND_FLAG);
     gethostname(blah,255);
-    retval = send(gamesocket,blah,strlen(&blah[1])+1,0);
+    retval = send(gamesocket,blah,strlen(&blah[1])+1,NET_SEND_FLAG);
   }
 
   retval = recv(gamesocket,blah,256,0);
@@ -268,8 +271,6 @@ int ConnectServer(char *servername, unsigned int port)
    LPHOSTENT host1;
    unsigned long addr1;
    int yesip;
-   WSADATA wsadata;
-
    packetnum = 0;
    packetnumhead = 0;
    packetrecvhead = 0;
@@ -353,7 +354,7 @@ int ConnectServer(char *servername, unsigned int port)
          if (bind(userversocket,(struct sockaddr*)&userveraddress,sizeof(userveraddress)) == SOCKET_ERROR)
 #endif
          {
-            closesocket(userversocket);
+            NetClose(&userversocket);
             return -2;
          }
       }
@@ -364,7 +365,7 @@ int ConnectServer(char *servername, unsigned int port)
 
       if (ugamesocket == INVALID_SOCKET)
       {
-                 tcperr=WSAGetLastError();
+                 tcperr=NetSocketError();
                  sprintf(blah,"Could not initialize UDP(2) : %d",tcperr);
                  MessageBox(NULL,blah,"Error",MB_SYSTEMMODAL|MB_OK);
                  return(-2);
@@ -372,7 +373,7 @@ int ConnectServer(char *servername, unsigned int port)
 
       if (userversocket == INVALID_SOCKET)
       {
-                 tcperr=WSAGetLastError();
+                 tcperr=NetSocketError();
                  sprintf(blah,"Could not initialize UDP(2.5) : %d",tcperr);
                  MessageBox(NULL,blah,"Error",MB_SYSTEMMODAL|MB_OK);
                  return(-2);
@@ -381,7 +382,7 @@ int ConnectServer(char *servername, unsigned int port)
       if (bind(userversocket,(struct sockaddr*)&userveraddress,sizeof(userveraddress))==
           SOCKET_ERROR)
       {
-         tcperr=WSAGetLastError();
+         tcperr=NetSocketError();
          sprintf(blah,"Could not initialize UDP(16) : %d",tcperr);
          MessageBox(NULL,blah,"Error",MB_SYSTEMMODAL|MB_OK);
          return(-2);
@@ -390,7 +391,7 @@ int ConnectServer(char *servername, unsigned int port)
 
 #endif
 //      blah[0]=1;
-//      retval = sendto(ugamesocket,blah,1,0,(struct sockaddr*)&ugameaddress,sizeof(struct sockaddr));
+//      retval = sendto(ugamesocket,blah,1,NET_SEND_FLAG,(struct sockaddr*)&ugameaddress,sizeof(struct sockaddr));
 //      if (retval == SOCKET_ERROR) return(-1);
 
       blah[0]=1;
@@ -401,7 +402,7 @@ int ConnectServer(char *servername, unsigned int port)
       SendData(1,blah);
 #endif
 
-//      retval = sendto(ugamesocket,blah,5,0,(struct sockaddr*)&ugameaddress,sizeof(struct sockaddr));
+//      retval = sendto(ugamesocket,blah,5,NET_SEND_FLAG,(struct sockaddr*)&ugameaddress,sizeof(struct sockaddr));
 //      blah[0]=0;
 //      i = sizeof(struct sockaddr);
 //      retval = recvfrom(userversocket,blah,5,0,(struct sockaddr*)&userveraddress,&i);
@@ -412,7 +413,7 @@ int ConnectServer(char *servername, unsigned int port)
       
       return(0);
 
-//      retval = send(gamesocket,blah,1,0);
+//      retval = send(gamesocket,blah,1,NET_SEND_FLAG);
 //      retval = recv(gamesocket,blah,1,0);
    }
 
@@ -447,7 +448,7 @@ int ConnectServer(char *servername, unsigned int port)
               "Error",
               MB_SYSTEMMODAL|MB_OK);
 
-      closesocket(gamesocket);
+      NetClose(&gamesocket);
       return(-3);
 	}
 
@@ -484,14 +485,13 @@ void Disconnect()
    if (UDPEnable)
    {
 #ifdef ZSNES_136N
-     sendto(ugamesocket,"\x18N",2,0,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
+     sendto(ugamesocket,"\x18N",2,NET_SEND_FLAG,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
 #endif
-     if (ugamesocket != userversocket) closesocket(ugamesocket);
-     closesocket(userversocket);
+     CloseUdp();
      return;
    }
    PacketCounter=0;
-   closesocket(gamesocket);
+   NetClose(&gamesocket);
 }
 
 
@@ -565,7 +565,7 @@ int StartServerCycle(unsigned short port)
 
       if (userversocket == INVALID_SOCKET)
       {
-         tcperr=WSAGetLastError();
+         tcperr=NetSocketError();
                  sprintf(blah,"Could not initialize UDP(5) : %d",tcperr);
                  MessageBox(NULL,blah,"Error",MB_SYSTEMMODAL|MB_OK);
                  return(-2);
@@ -573,9 +573,8 @@ int StartServerCycle(unsigned short port)
       if (bind(userversocket,(struct sockaddr*)&userveraddress,sizeof(userveraddress))==
           SOCKET_ERROR)
       {
-         tcperr=WSAGetLastError();
-         if (ugamesocket != userversocket) closesocket(ugamesocket);
-         closesocket(userversocket);
+         tcperr=NetSocketError();
+         CloseUdp();
          sprintf(blah,"Could not initialize UDP(6) : %d",tcperr);
          MessageBox(NULL,blah,"Error",MB_SYSTEMMODAL|MB_OK);
          return(-2);
@@ -596,7 +595,7 @@ int StartServerCycle(unsigned short port)
 
       return(0);
 
-//      retval = send(gamesocket,blah,1,0);
+//      retval = send(gamesocket,blah,1,NET_SEND_FLAG);
 //      retval = recv(gamesocket,blah,1,0);
 
    }
@@ -605,7 +604,7 @@ int StartServerCycle(unsigned short port)
    serversocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
    if (serversocket == INVALID_SOCKET)
 	{
-	  tcperr=WSAGetLastError();
+	  tcperr=NetSocketError();
 
       return(-1);
 	}
@@ -620,8 +619,8 @@ int StartServerCycle(unsigned short port)
                  sizeof(struct sockaddr));
    if (retval == SOCKET_ERROR)
 	{
-	  tcperr=WSAGetLastError();
-      closesocket(serversocket);
+	  tcperr=NetSocketError();
+      NetClose(&serversocket);
       return(-2);
 	}
 
@@ -629,8 +628,8 @@ int StartServerCycle(unsigned short port)
    retval = listen(serversocket, SOMAXCONN);
    if (retval == SOCKET_ERROR)
 	{
-      tcperr=WSAGetLastError();
-      closesocket(serversocket);
+      tcperr=NetSocketError();
+      NetClose(&serversocket);
       return(-3);
 	}
 
@@ -656,8 +655,8 @@ int acceptzuser()
    gamesocket = accept(serversocket, NULL, NULL);
    if (gamesocket == INVALID_SOCKET)
 	{
-      tcperr=WSAGetLastError();
-      closesocket(serversocket);
+      tcperr=NetSocketError();
+      NetClose(&serversocket);
       serversocket=-1;
       return(-1);
 	}
@@ -669,7 +668,7 @@ int acceptzuser()
 
 int ServerCheckNewClient()
 {
-	FD_SET zrf;
+	fd_set zrf;
 	struct timeval nto;
 	int r;
 
@@ -707,7 +706,7 @@ int ServerCheckNewClient()
 
 	if(r == -1)
 	{
-                tcperr=WSAGetLastError();
+                tcperr=NetSocketError();
                 return(-2);
 	}
 	if(r == 0)
@@ -734,13 +733,12 @@ void StopServer()
 {
    if (UDPEnable)
    {
-     if (ugamesocket != userversocket) closesocket(ugamesocket);
-     closesocket(userversocket);
+     CloseUdp();
      return;
    }
    PacketCounter=0;
-   closesocket(gamesocket);
-   closesocket(serversocket);
+   NetClose(&gamesocket);
+   NetClose(&serversocket);
 }
 
 
@@ -758,10 +756,10 @@ void StopServer()
 int PacketReceive()
 {
    int dataleft,i,i2,i3,i4,i5,i6,i7,retval;
+   NetAddrLen address_size=sizeof(userveraddress);
 
    dataleft=GetLeftUDP();
    if (dataleft<=0) return(dataleft);
-   i = sizeof(userveraddress);
 #ifdef ZSNES_138N
    if (connected_udp) {
        retval=recv(userversocket,cpacketdata,sizeof(cpacketdata),0);
@@ -772,7 +770,8 @@ int PacketReceive()
        }
    } else
 #endif
-   retval = recvfrom(userversocket,cpacketdata,2048+32,0,(struct sockaddr *)&userveraddress,&i);
+   retval = recvfrom(userversocket,(char *)cpacketdata,sizeof(cpacketdata),0,
+                     (struct sockaddr *)&userveraddress,&address_size);
 #ifdef ZSNES_136N
    if (retval == 2 && cpacketdata[0] == 24 && cpacketdata[1] == 'N' &&
        ConnectAddr == userveraddress.sin_addr.s_addr && ugameaddress.sin_port == userveraddress.sin_port)
@@ -788,7 +787,7 @@ int PacketReceive()
 #endif
    if (retval == SOCKET_ERROR)
    {
-      closesocket(ugamesocket);
+      CloseUdp();
       return(-1);
    }
    if (retval < 2) return 0;
@@ -804,7 +803,7 @@ int PacketReceive()
 #endif
      blah[0]=2;
      blah[1]=cpacketdata[1];
-     sendto(ugamesocket,blah,2,0,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
+     sendto(ugamesocket,blah,2,NET_SEND_FLAG,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
 #ifdef ZSNES_138N
      if (ahead>=16) return 0;
 #endif
@@ -836,7 +835,7 @@ int PacketReceive()
         i=(i+1) & 0xFF;
       }
       cpacketdata[2]=i;
-      sendto(ugamesocket,cpacketdata,i3,0,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
+      sendto(ugamesocket,cpacketdata,i3,NET_SEND_FLAG,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
       return(0);
    }
 
@@ -941,7 +940,7 @@ void PacketResend()
        CopyMemory(&(cpacketdata[2]),&(packetdata[2048*(i & 0x0F)]),packetsize[i]);
        cpacketdata[0]=1;
        cpacketdata[1]=(char)i;
-       sendto(ugamesocket,cpacketdata,packetsize[i]+2,0,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
+       sendto(ugamesocket,cpacketdata,packetsize[i]+2,NET_SEND_FLAG,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
      }
    }
 }
@@ -955,10 +954,10 @@ int SendData(int dsize,unsigned char *dptr)
 
    if (UDPEnable){
      if (dsize<=0 || dsize>2048) return -1;
-/*      retval = sendto(ugamesocket,dptr,dsize,0,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
+/*      retval = sendto(ugamesocket,dptr,dsize,NET_SEND_FLAG,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
       if (retval == SOCKET_ERROR)
            {
-         closesocket(gamesocket);
+         NetClose(&gamesocket);
          return(-1);
            }
       return(0);  */
@@ -982,14 +981,14 @@ int SendData(int dsize,unsigned char *dptr)
      packetconfirm[packetnum]=0;
      cpacketdata[0]=1;
      cpacketdata[1]=(char)packetnum;
-     retval = sendto(ugamesocket,cpacketdata,dsize+2,0,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
+     retval = sendto(ugamesocket,cpacketdata,dsize+2,NET_SEND_FLAG,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
      packettimeleft[packetnum]=60;
      if (dsize>512) packettimeleft[packetnum]=90;
      packetresent[packetnum]=1;
      packetnum=(packetnum+1) & 0xFF;
      if (retval == SOCKET_ERROR)
           {
-        closesocket(ugamesocket);
+        CloseUdp();
         return(-1);
           }
      return(0);
@@ -998,17 +997,17 @@ int SendData(int dsize,unsigned char *dptr)
    /* send data with the socket */
 #ifdef ZSNES_136N
    while (dsize > 0) {
-      retval = send(gamesocket,dptr,dsize,0);
+      retval = send(gamesocket,dptr,dsize,NET_SEND_FLAG);
       if (retval <= 0) return -1;
       dptr += retval;
       dsize -= retval;
    }
    return 0;
 #else
-   retval = send(gamesocket,dptr,dsize,0);
+   retval = send(gamesocket,dptr,dsize,NET_SEND_FLAG);
    if (retval == SOCKET_ERROR)
 	{
-      closesocket(gamesocket);
+      NetClose(&gamesocket);
       return(-1);
 	}
    return(0);
@@ -1099,10 +1098,10 @@ char SendBufferSize[256];*/
         PrevSPacket[UDPBackTrace-2]=0;
         SendPtr=(SendPtr+1) & 0xFF;
         if (!SendPtr) SendPtr2=(SendPtr2+1) & 0xFF;
-        retval = sendto(ugamesocket,cpacketdata,packetsize,0,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
+        retval = sendto(ugamesocket,cpacketdata,packetsize,NET_SEND_FLAG,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
         if (retval == SOCKET_ERROR)
            {
-         closesocket(gamesocket);
+         NetClose(&gamesocket);
          return(-1);
            }
       } else {
@@ -1134,10 +1133,10 @@ char SendBufferSize[256];*/
 
         SendPtr=(SendPtr+1) & 0xFF;
         if (!SendPtr) SendPtr2=(SendPtr2+1) & 0xFF;
-        retval = sendto(ugamesocket,cpacketdata,packetsize,0,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
+        retval = sendto(ugamesocket,cpacketdata,packetsize,NET_SEND_FLAG,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
         if (retval == SOCKET_ERROR)
            {
-         closesocket(gamesocket);
+         NetClose(&gamesocket);
          return(-1);
            }
       }
@@ -1148,10 +1147,10 @@ char SendBufferSize[256];*/
 #ifdef ZSNES_136N
    return SendData(dsize,dptr);
 #else
-   retval = sendto(gamesocket,dptr,dsize,0,(struct sockaddr *) &ugameaddress,sizeof(struct sockaddr));
+   retval = sendto(gamesocket,dptr,dsize,NET_SEND_FLAG,(struct sockaddr *) &ugameaddress,sizeof(struct sockaddr));
    if (retval == SOCKET_ERROR)
 	{
-      closesocket(gamesocket);
+      NetClose(&gamesocket);
       return(-1);
 	}
    return(0);
@@ -1171,10 +1170,14 @@ int GetLeft()
 {
    int retval;
    int tempsize;
-   retval = ioctlsocket(gamesocket,FIONREAD,&tempsize);
+#ifdef __LINUX__
+   retval = ioctl(gamesocket,FIONREAD,&tempsize);
+#else
+   retval = ioctlsocket(gamesocket,FIONREAD,(u_long *)&tempsize);
+#endif
    if (retval == SOCKET_ERROR)
 	{
-      closesocket(gamesocket);
+      NetClose(&gamesocket);
       return(-1);
 	}
    return(tempsize);
@@ -1182,7 +1185,7 @@ int GetLeft()
 
 int GetLeftUDP()
 {
-   FD_SET zrf;
+   fd_set zrf;
    struct timeval nto;
    int r;
    int tempsize;
@@ -1190,13 +1193,14 @@ int GetLeftUDP()
    nto.tv_sec=0;
    nto.tv_usec=0; /* return immediately */
 
+   if (userversocket==INVALID_SOCKET) return -1;
    FD_ZERO(&zrf);
    FD_SET(userversocket,&zrf);
    r=select(userversocket+1,&zrf,0,0,&nto);
 
    if (r == SOCKET_ERROR)
 	{
-      closesocket(userversocket);
+      CloseUdp();
       return(-1);
 	}
    return(r);
@@ -1266,7 +1270,7 @@ int GetData(int dsize,unsigned char *dptr)
        // Send 16+RecvPtr
        cpacketdata[0]=16;
        cpacketdata[1]=RecvPtr;
-       sendto(ugamesocket,cpacketdata,2,0,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
+       sendto(ugamesocket,cpacketdata,2,NET_SEND_FLAG,(struct sockaddr *)&ugameaddress,sizeof(ugameaddress));
        CounterA=90;
        return(0);
      }
@@ -1278,9 +1282,10 @@ int GetData(int dsize,unsigned char *dptr)
    {
       fd_set readable;
       struct timeval now = {0, 0};
+      if (gamesocket==INVALID_SOCKET) return -1;
       FD_ZERO(&readable);
       FD_SET(gamesocket, &readable);
-      retval = select(0, &readable, NULL, NULL, &now);
+      retval = select(gamesocket+1, &readable, NULL, NULL, &now);
       if (retval <= 0) return retval;
       retval = recv(gamesocket,dptr,dsize,0);
       return retval > 0 ? retval : -1;
@@ -1297,7 +1302,7 @@ int GetData(int dsize,unsigned char *dptr)
    retval = recv(gamesocket,dptr,dsize,0);
    if (retval == SOCKET_ERROR)
 	{
-      closesocket(gamesocket);
+      NetClose(&gamesocket);
       return(-1);
 	}
    return(retval);
@@ -1308,13 +1313,14 @@ void GetHostName()
 {
   HOSTENT* phe;
 
-  if (!InitTCP()){
+  if (!NetStartup()){
 
-    strcpy(hostname,"YOUR IP: ");
+    strcpy(hostname,"IP N/A");
     gethostname(blah,255);
     phe = gethostbyname(blah);
-    strcpy(blah, inet_ntoa(*(struct in_addr*)phe->h_addr));
-    strcat(hostname,blah);
+    if (phe && phe->h_addr)
+        sprintf(hostname,"YOUR IP: %s",inet_ntoa(*(struct in_addr*)phe->h_addr));
+    NetCleanup();
   }
 }
 

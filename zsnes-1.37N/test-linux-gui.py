@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""Exercise prebuilt ZSNES-N SDL clients on an X11 display, including WSLg."""
+
+import argparse
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "zsnes-1.36" / "src"
+
+
+def wait_for(action, description, seconds=12):
+    limit = time.monotonic() + seconds
+    while time.monotonic() < limit:
+        result = action()
+        if result:
+            return result
+        time.sleep(0.08)
+    raise AssertionError(description)
+
+
+def gui_font():
+    data = (SOURCE / "gui/gui.asm").read_text(encoding="latin1").split("NEWSYM GUIFontData", 1)[1]
+    rows = [0] * 5 + [int(row, 2) >> 3 for row in re.findall(r"^\s*db ([01]{8})b", data, re.M)]
+    table = (SOURCE / "video/procvid.asm").read_text(encoding="latin1").split("NEWSYM ASCII2Font", 1)[1]
+    indices = [int(value, 16) for value in re.findall(r"([0-9A-F]{2})h", table.split("NEWSYM", 1)[0])]
+    return {chr(c): rows[5*indices[c]:5*indices[c]+5] for c in range(32, 96)}
+
+
+def x11(*args):
+    return subprocess.check_output(["xdotool", *map(str, args)], text=True, timeout=5).strip()
+
+
+def emulator_windows():
+    search = subprocess.run(
+        ["xdotool", "search", "--onlyvisible", "--name", "^ZSNES 1[.]3[78]N"],
+        stdout=subprocess.PIPE, text=True, timeout=5,
+    )
+    return set(search.stdout.split())
+
+
+class Window:
+    def __init__(self, window_id, font, evidence, convert):
+        self.id = window_id
+        self.font = font
+        self.evidence = evidence
+        self.convert = convert
+        self.width = self.height = 0
+
+    def dump(self):
+        data = subprocess.check_output(["xwd", "-silent", "-nobdrs", "-id", self.id], timeout=5)
+        self.width, self.height = struct.unpack_from(">II", data, 16)
+        return data
+
+    def capture(self, name):
+        if self.evidence:
+            image = self.evidence / (name + ".png")
+            subprocess.run([self.convert, "xwd:-", str(image)], input=self.dump(), check=True, timeout=5)
+
+    def matches(self, x, y, text):
+        data = self.dump()
+        pixels = subprocess.run(
+            [self.convert, "xwd:-", "-alpha", "off", "-depth", "8", "rgb:-"],
+            input=data, stdout=subprocess.PIPE, check=True, timeout=5,
+        ).stdout
+
+        def color(px, py):
+            offset = (py*self.height//224*self.width + px*self.width//256)*3
+            return pixels[offset:offset+3]
+
+        cells = [(x+6*i+j, y+k, bool(bits & (16 >> j)))
+                 for i, ch in enumerate(text)
+                 for k, bits in enumerate(self.font[ch])
+                 for j in range(5)]
+        fg = next(color(px, py) for px, py, lit in cells if lit)
+        return all((color(px, py) == fg) == lit for px, py, lit in cells)
+
+    def click(self, x, y):
+        self.dump()
+        x11("windowfocus", self.id, "mousemove", "--window", self.id,
+            x*self.width//256+self.width//512, y*self.height//224+self.height//448,
+            "mousedown", 1, "sleep", "0.12", "mouseup", 1)
+
+    def key(self, *keys):
+        x11("windowfocus", self.id, "key", "--clearmodifiers", "--delay", 110, *keys)
+
+
+def run_child(stack, command, work, env=None):
+    process = subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def stop():
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        process.stdout.close()
+
+    stack.callback(stop)
+    return process
+
+
+def line(process, prefix):
+    message = process.stdout.readline().decode(errors="replace").strip()
+    if not message.startswith(prefix):
+        raise RuntimeError("Expected startup message from " + prefix)
+    return message
+
+
+def open_window(stack, exe, work, mode, font, evidence, convert, link=None):
+    home = work / ("profile-" + str(len(list(work.iterdir()))))
+    config = home / ".zsnes"
+    config.mkdir(parents=True)
+    (config / "zsnesl.cfg").write_text("VideoModeLin = {}\n".format(mode))
+    env = dict(os.environ, HOME=str(home), SDL_VIDEODRIVER="x11", SDL_AUDIODRIVER="dummy",
+               ZSNES_SANTA="off", ZSNES_APRIL_FOOLS="off")
+    before = emulator_windows()
+    client = run_child(stack, [str(exe), link] if link else [str(exe), "-v", str(mode)], home, env)
+
+    def new_window():
+        if client.poll() is not None:
+            raise RuntimeError("The prebuilt SDL emulator exited before creating a window")
+        appeared = emulator_windows() - before
+        return min(appeared, key=int) if appeared else None
+
+    return Window(wait_for(new_window, "SDL emulator window"), font, evidence, convert)
+
+
+def check_video(args, work, font, convert):
+    for exe, version in ((args.client137, "137"), (args.client, "138")):
+        if exe is None:
+            continue
+        with ExitStack() as stack:
+            window = open_window(stack, exe, work, args.first_integer_mode, font, args.screenshots, convert)
+
+            def sized():
+                window.dump()
+                return (window.width, window.height) == (768, 672)
+
+            wait_for(sized, "3x integer window for " + version)
+            window.click(70, 8)
+            window.click(75, 112)
+            wait_for(lambda: window.matches(60, 51, "3X INTEGER WIN"),
+                     "integer preset in Video Config")
+            window.capture("video-integer-" + version)
+            print("PASS {} SDL window and Video Config at 3x".format(version), flush=True)
+
+
+def query(sock, command, marker):
+    sock.sendall(b"\x02OBS>" + command + b"\0")
+    data = bytearray()
+    while marker not in data:
+        received = sock.recv(8192)
+        if not received:
+            raise RuntimeError("Fixture server disconnected")
+        data.extend(received)
+    return data
+
+
+def in_room(window):
+    return window.matches(11, 150, "PLAYER SELECT") or window.matches(36, 160, "PLAYER SELECT")
+
+
+def check_netplay(args, work, font, convert):
+    with ExitStack() as stack:
+        config = work / "zlinker.conf"
+        directory_port = None
+        publication = ""
+        if args.directory:
+            directory_config = work / "directory.json"
+            directory_config.write_text('{"netplay_port":0}')
+            directory = run_child(stack, [sys.executable, "-B", str(args.directory), "--port", "0",
+                                          "--config", str(directory_config)], work)
+            url = line(directory, "ZBattle II listening").split()[-1]
+            directory_port = int(line(directory, "Netplay port").split()[-1])
+            publication = "master_name=GUI FIXTURE\nmaster_url=" + url + "/heartbeat\n"
+        config.write_text("require_rom=false\n" + publication)
+        server = run_child(stack, [str(args.server), "--bind", "127.0.0.1:0", "--config", str(config)], work)
+        port = int(line(server, "ZLinker listening").split()[3].rsplit(":", 1)[1])
+        observer = stack.enter_context(socket.create_connection(("127.0.0.1", port), timeout=5))
+        observer.sendall(b"ID\xde138n\x01FOBS\0")
+        query(observer, b"/CREATE GUI TEST", b"CREATED #0")
+        lobby = f"zsnes://127.0.0.1:{port}"
+        with ExitStack() as client:
+            window = open_window(client, args.client, work, 2, font, args.screenshots, convert, lobby)
+            wait_for(lambda: window.matches(7, 22, "CONNECTED TO"), "public TCP lobby")
+            wait_for(lambda: window.matches(12, 90, "GUI TEST"), "public waiting room")
+            window.capture("public-lobby-tcp")
+            window.click(23, 91)
+            window.key("Return")
+            wait_for(lambda: in_room(window), "room joined from the public selector")
+            window.capture("public-room-tcp")
+        print("PASS public lobby, room list and keyboard join over TCP", flush=True)
+
+        with ExitStack() as client:
+            window = open_window(client, args.client, work, 2, font, args.screenshots, convert, lobby + "/game/0/udp")
+            wait_for(lambda: in_room(window), "room joined from the UDP link")
+            window.capture("public-room-udp")
+        print("PASS room opened through a UDP link", flush=True)
+
+        if directory_port:
+            def published():
+                with urlopen(url + "/api/v1/games", timeout=4) as response:
+                    return json.load(response)
+
+            wait_for(published, "ZBattle II fixture publication")
+            with ExitStack() as client:
+                window = open_window(client, args.client, work, 2, font, args.screenshots, convert,
+                                     f"zsnes://127.0.0.1:{directory_port}")
+                wait_for(lambda: window.matches(7, 22, "SERVERS"), "ZBattle II server list")
+                wait_for(lambda: window.matches(12, 44, "GUI FIXTURE"), "published server row")
+                window.capture("directory-servers")
+                window.click(35, 206)
+                wait_for(lambda: window.matches(7, 22, "WAITING GAMES"), "ZBattle II waiting-games view")
+                wait_for(lambda: window.matches(12, 44, "GUI TEST"), "published waiting-game row")
+                window.click(25, 46)
+                wait_for(lambda: window.matches(12, 166, "GAME #0 GUI TEST"), "waiting-game details")
+                window.capture("directory-waiting-game")
+                window.key("Return")
+                wait_for(lambda: in_room(window), "directory handoff to game")
+                window.capture("directory-joined")
+            print("PASS ZBattle II server and game lists, details and handoff", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--client", type=Path, default=ROOT / "zsnes-1.38N/zsnes138n-linux")
+    parser.add_argument("--client137", type=Path, help="also test a prebuilt 1.37N executable")
+    parser.add_argument("--first-integer-mode", type=int, default=4, help="use 17 if built with OpenGL")
+    parser.add_argument("--server", type=Path, help="prebuilt public zlinker-rs binary")
+    parser.add_argument("--directory", type=Path, help="zbattle.py from the ZBattle II checkout")
+    parser.add_argument("--screenshots", type=Path, help="save PNGs of the test windows")
+    args = parser.parse_args()
+    if args.directory and not args.server:
+        parser.error("--directory requires --server")
+    for name in ("client", "client137", "server", "directory"):
+        path = getattr(args, name)
+        if path:
+            if not path.is_file():
+                parser.error("Missing " + name + " file. Select a prebuilt client or server.")
+            setattr(args, name, path.resolve())
+    if not os.environ.get("DISPLAY"):
+        parser.error("An X11 display is required. Use WSLg or run this command under xvfb-run.")
+    convert = shutil.which("magick") or shutil.which("convert")
+    if not convert or not shutil.which("xdotool") or not shutil.which("xwd"):
+        parser.error("Install xdotool, xwd and ImageMagick to operate and capture the SDL windows.")
+    if args.screenshots:
+        args.screenshots = args.screenshots.resolve()
+        args.screenshots.mkdir(parents=True, exist_ok=True)
+    font = gui_font()
+    with tempfile.TemporaryDirectory(prefix="zsnes-gui-") as folder:
+        work = Path(folder)
+        check_video(args, work, font, convert)
+        if args.server:
+            check_netplay(args, work, font, convert)
+
+
+if __name__ == "__main__":
+    main()

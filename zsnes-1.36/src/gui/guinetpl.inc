@@ -551,7 +551,7 @@ ProcessModem:
     jne .noprocess66
     ; Send ID and version #
 %ifdef ZSNES_138N
-%ifdef __WIN32__
+%ifdef PUBLIC_SELECTOR
     EXTSYM PeerTimerStart,PeerDefaultDelay
     call PeerTimerStart
 %endif
@@ -815,7 +815,7 @@ ProcessModem:
     call RemoteSendChar
     call SendPacket
 %ifdef ZSNES_138N
-%ifdef __WIN32__
+%ifdef PUBLIC_SELECTOR
 %ifdef PUBLIC_SELECTOR
     cmp byte[CartPeer],1
     jne .nocartcaps
@@ -949,7 +949,7 @@ HoldCommand db 0
 
 RemoteDeInit:
 %ifdef ZSNES_138N
-%ifdef __WIN32__
+%ifdef PUBLIC_SELECTOR
     EXTSYM PublicDisconnectView
     pushad
     call PublicDisconnectView
@@ -1102,7 +1102,7 @@ ProcessRemoteCommand:
     jmp .zlinkersram
 .zlinkerlocal
 %ifdef ZSNES_138N
-%ifdef __WIN32__
+%ifdef PUBLIC_SELECTOR
     cmp byte[PendingEstimate],1
     jne .keepestimate
     mov byte[PendingEstimate],0
@@ -1250,7 +1250,7 @@ ProcessRemoteCommand:
     mov [CViewLoc],eax
     mov [NViewLoc],eax
 .dispatchview
-%ifdef __WIN32__
+%ifdef PUBLIC_SELECTOR
     EXTSYM PublicView,ViewPending,PublicChatByte
     push dword ViewData
     call PublicView
@@ -1698,7 +1698,7 @@ ProcessRemoteCommand:
     cmp dh,0
     je .keepgoing
 %ifdef ZSNES_138N
-%ifdef __WIN32__
+%ifdef PUBLIC_SELECTOR
     pushad
     movzx eax,dl
     push eax

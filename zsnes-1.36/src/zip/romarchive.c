@@ -163,7 +163,7 @@ int LoadZipROM(const char *path, unsigned char *out, unsigned capacity)
     free(patch);
     patch = NULL;
     patch_size = 0;
-#if defined(ZSNES_138N) && defined(_WIN32)
+#if defined(ZSNES_138N) && (defined(_WIN32) || defined(__LINUX__))
     if (!f) {
         extern int CartCopy(const char *, unsigned char *, unsigned);
         return CartCopy(path,out,capacity);

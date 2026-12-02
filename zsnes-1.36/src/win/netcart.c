@@ -1,10 +1,14 @@
 /* Reliable, pull-driven cartridge delivery. A peer can only request the cartridge
    selected in the local file chooser. Received cartridges never acquire a disk handle. */
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "net_platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __LINUX__
+#include <limits.h>
+#include <sys/stat.h>
+#define MAX_PATH PATH_MAX
+#endif
 
 #define CART_LIMIT (8u*1024*1024+512)
 #define BLOCK 1024
@@ -16,7 +20,7 @@ extern int OpenGzipROM(FILE *, unsigned char **,unsigned *);
 unsigned char CartPeer, CartWire[10+BLOCK];
 int CartProgress=-1;
 unsigned char CartSending;
-static DWORD progress_at;
+static NetMillis progress_at;
 static int require_local;
 static int capable, remote_on, last_pref=-1, missing;
 static char selected[MAX_PATH], expected[MAX_PATH], stored[MAX_PATH];
@@ -36,31 +40,62 @@ static int transferable_file(const char *name) {
     return 0;
 }
 
+static int absolute_path(const char *name,char *path) {
+#ifdef __LINUX__
+    size_t length=strlen(name), prefix=0;
+    if (name[0]!='/') {
+        if (!getcwd(path,MAX_PATH)) return 0;
+        prefix=strlen(path);
+        if (path[prefix-1]!='/') {
+            if (prefix+1>=MAX_PATH) return 0;
+            path[prefix++]='/';
+        }
+        while (!strncmp(name,"./",2)) {name+=2;length-=2;}
+    }
+    if (prefix+length>=MAX_PATH) return 0;
+    memcpy(path+prefix,name,length+1);
+    return 1;
+#else
+    DWORD n=GetFullPathNameA(name,MAX_PATH,path,NULL);
+    return n>0 && n<MAX_PATH;
+#endif
+}
+
+static int same_path(const char *a,const char *b) {
+#ifdef __LINUX__
+    return !strcmp(a,b);
+#else
+    return !_stricmp(a,b);
+#endif
+}
+
 static int cartridge_path(const char *name,char *path) {
     const unsigned char *c=(const unsigned char *)name;
     size_t length=strlen(name);
-    DWORD n;
     if (!length || length>127 || !strcmp(name,".") || !strcmp(name,"..") ||
         strpbrk(name,"/\\:<>|*?\"")) return 0;
     for (; *c; ++c)
         if (*c<32 || *c==127) return 0;
-    n=GetFullPathNameA(name,MAX_PATH,path,NULL);
-    return n>0 && n<MAX_PATH;
+    return absolute_path(name,path);
 }
 
 static int local_cartridge(const char *path) {
+#ifdef __LINUX__
+    struct stat info;
+    return !stat(path,&info) && S_ISREG(info.st_mode) && info.st_size>0;
+#else
     WIN32_FIND_DATAA file;
     HANDLE found=FindFirstFileA(path,&file);
     if (found==INVALID_HANDLE_VALUE) return 0;
     FindClose(found);
     return !(file.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
            (file.nFileSizeHigh || file.nFileSizeLow);
+#endif
 }
 
 static int matches_image(const char *path) {
     char full[MAX_PATH];
-    DWORD n=GetFullPathNameA(path,MAX_PATH,full,NULL);
-    return image && n && n<MAX_PATH && !_stricmp(full,stored);
+    return image && absolute_path(path,full) && same_path(full,stored);
 }
 
 void CartAdmissionPolicy(int enforce) {require_local=enforce;}
@@ -99,7 +134,7 @@ void CartExpect(const char *name) {
     free(partial); partial=NULL; received=wanted=requested=0;
     expected[0]=0;
     if (transferable_file(name)) cartridge_path(name,expected);
-    if (_stricmp(expected,selected)) CartSelect("");
+    if (!same_path(expected,selected)) CartSelect("");
 }
 static int open_selected(void) {
     FILE *f;
@@ -143,12 +178,12 @@ void CartPoll(void) {
     if (capable && last_pref!=(RomTransfer==1)) CartCaps();
 }
 int CartFastPoll(void) {
-    return CartProgress>=0 && (DWORD)(GetTickCount()-progress_at)<120;
+    return CartProgress>=0 && (NetMillis)(NetTicks()-progress_at)<120;
 }
 int CartMissing(void) {
     missing=*expected && capable;
     if (missing && !PublicConnected && remote_on && RomTransfer==1) {
-        CartProgress=0;CartSending=0;progress_at=GetTickCount();
+        CartProgress=0;CartSending=0;progress_at=NetTicks();
         request(0);requested=BLOCK;return 1;
     }
     return 0; /* Server rooms decide whether to intercept the normal missing-ROM reply. */
@@ -166,13 +201,13 @@ void CartReceive(unsigned len) {
         off=get32(p+2);
         n=0;
         if ((PublicConnected || (remote_on && RomTransfer==1)) && (upload || open_selected()) && off<size)
-            n=min(BLOCK,size-off);
+            n=size-off<BLOCK?size-off:BLOCK;
         reply[0]='D';memcpy(reply+1,p+1,5);total=n?size:0;
         memcpy(reply+6,&total,4);
         if (n) {
             CartSending=1;
             CartProgress=(off+n)*100/size;
-            progress_at=GetTickCount();
+            progress_at=NetTicks();
             memcpy(reply+10,upload+off,n);
         }
         CartSend(reply,n+10);
@@ -180,13 +215,13 @@ void CartReceive(unsigned len) {
         off=get32(p+2); total=get32(p+6); n=len-10;
         if ((!PublicConnected && (!remote_on || RomTransfer!=1)) || off!=received || !n ||
             !total || total>CART_LIMIT || off>total || n>total-off || (partial && total!=wanted) ||
-            (!PublicConnected && n!=min(BLOCK,total-off)))
+            (!PublicConnected && n!=(total-off<BLOCK?total-off:BLOCK)))
             goto failed;
         if (!partial) {wanted=total; if (!(partial=malloc(total))) goto failed;}
         memcpy(partial+off,p+10,n); received+=n;
         CartSending=0;
         CartProgress=received*100/wanted;
-        progress_at=GetTickCount();
+        progress_at=NetTicks();
         if (received==wanted) {
             free(image); image=partial; partial=NULL; image_size=wanted;
             strcpy(stored,expected); missing=0; RemoteCommand=11;

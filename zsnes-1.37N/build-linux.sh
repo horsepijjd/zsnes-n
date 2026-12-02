@@ -3,7 +3,10 @@
 set -eu
 release=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 version=${1:-137}
-case "$version" in 137|138) ;; *) echo "expected 137 or 138" >&2; exit 2;; esac
+case "$version:${2:-}:$#" in
+    137::0|137::1|138::1|137:--build-only:2|138:--build-only:2) ;;
+    *) echo "Usage: sh build-linux.sh [137|138] [--build-only]" >&2; exit 2 ;;
+esac
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 cp -R "$release/../zsnes-1.36/src" "$build/src"
@@ -19,7 +22,9 @@ CC="$cc -m32 -std=gnu89" NASMPATH="$assembler" NFLAGS=-I./ \
     --without-opengl --without-png --x-includes=/usr/include --x-libraries="/usr/lib/$arch"
 make -j"${JOBS:-4}" RELEASE="$version" CC="$cc" BURN_SOURCE=burn137.c
 file zsnes
+if [ "${2:-}" != --build-only ]; then
+    mkdir "$build/home"
+    HOME="$build/home" ./zsnes '-?' > "$build/usage.txt"
+    grep -m1 'Usage : zsnes' "$build/usage.txt"
+fi
 install -m 755 zsnes "$release/../zsnes-1.${version#1}N/zsnes${version}n-linux"
-mkdir "$build/home"
-HOME="$build/home" ./zsnes '-?' > "$build/usage.txt"
-grep -m1 'Usage : zsnes' "$build/usage.txt"
