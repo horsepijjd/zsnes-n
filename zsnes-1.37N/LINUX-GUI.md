@@ -16,7 +16,7 @@ sh test-linux.sh --gui --emulator-only
 
 Run from the Linux shell inside WSL if using WSLg. The script uses the existing X11 display when `DISPLAY` is set. The test windows can take focus while the tester clicks menus and types commands. With no display, the wrapper starts Xvfb automatically. To run headlessly while a desktop is available, run `xvfb-run -a -s '-screen 0 1280x960x24' sh test-linux.sh --gui --emulator-only`.
 
-The default run checks the 3× SDL window and the preset in Video Config for both releases. It writes PNGs of the emulator windows under `screenshots/linux`. Set `ZSNES_SCREENSHOTS` to change that destination. The tester uses temporary profiles and the dummy SDL audio driver. Screenshots capture the emulator client area.
+The default run acknowledges the first-run Z prompt and checks the 3× SDL window and the preset in Video Config for both releases. It writes PNGs of the emulator windows under `screenshots/linux`. Set `ZSNES_SCREENSHOTS` to change that destination. The tester uses temporary profiles and the dummy SDL audio driver. Screenshots capture the emulator client area. Older prebuilt clients are detected before opening the display.
 
 ## Include netplay
 
@@ -26,7 +26,7 @@ With prebuilt ZLinker and the ZBattle II checkout beside ZSNES-N, run the comple
 sh test-linux.sh --gui
 ```
 
-The suite verifies the public lobby, room list and keyboard join over TCP, opens a room through a UDP link, and checks both ZBattle II lists, selected-game details and handoff. Use `ZLINKER_RS_DIR`, `ZLINKER_SERVER` and `ZBATTLE_II_DIR` for other locations. Use `ZSNES137_CLIENT` and `ZSNES138_CLIENT` to use different emulator builds.
+The suite verifies the public lobby, the switch to Old Netplay UI and back, room list and keyboard join over TCP, a UDP link, and both ZBattle II lists, selected-game details and handoff. It enables ROM XFER in About and checks the separate progress dialog during an in-memory transfer. Use `ZLINKER_RS_DIR`, `ZLINKER_SERVER` and `ZBATTLE_II_DIR` for other locations. Use `ZSNES137_CLIENT` and `ZSNES138_CLIENT` to use different emulator builds.
 
 To run against just a 1.38N build, or to choose the clients and features explicitly, call the tester directly.
 

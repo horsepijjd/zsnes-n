@@ -47,4 +47,4 @@ Run `.\zsnes-1.38N\build.ps1 -VC6 -Assembler yasm` from PowerShell to produce `z
 
 With `require_rom=true` in the server configuration, joining a room with an assigned ROM checks for the local file first. To join with a missing ROM, the room creator must enable `/ROM ON`, the server must allow transfers, and you must select **Misc > About > ROM XFER > On**. Received cartridges stay in memory. The check also applies to passworded joins and directory links.
 
-The netplay window shows a progress bar while sending or receiving a ROM. Select a server in the ZBattle II browser to display its address, user count and waiting-game count. Select a waiting game to show that server summary and scroll through the details of the game.
+A separate **ROM Transfer** dialog shows progress while sending or receiving a ROM. Select a server in the ZBattle II browser to display its address, user count and waiting-game count. Select a waiting game to show that server summary and scroll through the details of the game.

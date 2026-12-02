@@ -226,7 +226,7 @@ GUIStringGreater2:
 .noshadow
 %endmacro
 
-%macro GUIDrawWindowBox 2
+%macro GUIDrawWindowBox 2-3 1
     mov dword[GUIWincoladd],4
     mov dword[GUIWincol],148+10
     cmp byte[cwindrawn],1
@@ -294,11 +294,13 @@ GUIStringGreater2:
     sub byte[GUItextcolor],6
 .zero2
     GUIOuttextwin %2
+%if %3
     mov eax,dword[GUIwinposx+%1*4]
     mov ebx,dword[GUIwinposy+%1*4]
     add eax,dword[GUIwinsizex+%1*4]
     sub eax,10
     GUIDisplayIcon GUIIconDataClose
+%endif
 %endmacro
 
 %macro DrawGUIWinBox 6
@@ -3795,56 +3797,95 @@ DisplayNetOptns:
     GUIOuttextwin2 8,5,25,GUINetText2
     ret
 
+%macro DrawNetTransferCaption 2
+    sub byte[GUItextcolor],15
+    GUIOuttextwin2 %1,6,16,%2
+    add byte[GUItextcolor],15
+    GUIOuttextwin2 %1,5,15,%2
+%endmacro
+
+%macro DrawNetTransferBar 1 ; filled pixels in EAX, from 0 to 110
+    push eax
+    DrawGUIWinBox %1,10,30,120,40,167
+    pop eax
+    test eax,eax
+    jz %%empty
+    add eax,10
+    push eax
+    inc eax
+    DrawGUIWinBox3 %1,10,30,eax,40,226
+    pop eax
+    DrawGUIWinBox3 %1,10,30,eax,40,224
+%%empty
+
+    mov dl,[GUIWincol]
+    DrawGUIWinBox %1,10,29,120,29,dl
+    mov dl,[GUIWincol]
+    add dl,1
+    DrawGUIWinBox %1,9,30,8,40,dl
+    mov dl,[GUIWincol]
+    add dl,4
+    DrawGUIWinBox %1,10,41,120,41,dl
+    mov dl,[GUIWincol]
+    add dl,3
+    DrawGUIWinBox %1,122,30,121,40,dl
+%endmacro
+
 DisplayNetTCPIPState:
     DrawGUIButton 8,73,48,127,59,GUITCPStateText3,64,0,0
     cmp byte[CNetType],22
     je near .receive
-    sub byte[GUItextcolor],15
-    GUIOuttextwin2 8,6,16,GUITCPStateText1
-    add byte[GUItextcolor],15
-    GUIOuttextwin2 8,5,15,GUITCPStateText1
-    jmp .send
+    DrawNetTransferCaption 8,GUITCPStateText1
+    jmp .bar
 .receive
-    sub byte[GUItextcolor],15
-    GUIOuttextwin2 8,6,16,GUITCPStateText2
-    add byte[GUItextcolor],15
-    GUIOuttextwin2 8,5,15,GUITCPStateText2
-.send
-    DrawGUIWinBox 8,10,30,120,40,167
-    cmp dword[NetStateTotal],0
-    je near .nobox
-    mov eax,[NetStateTotal]
+    DrawNetTransferCaption 8,GUITCPStateText2
+.bar
+    xor eax,eax
+    mov ecx,[NetStateTotal]
+    test ecx,ecx
+    jz .drawbar
+    mov eax,ecx
     sub eax,[NetStateSize]
     mov ebx,110
     mul ebx
-    mov ebx,[NetStateTotal]
-    div ebx
-    add eax,10
-    cmp eax,10
-    je near .nobox
-    push eax
-    inc eax
-    DrawGUIWinBox3 8,10,30,eax,40,226
-    pop eax
-    DrawGUIWinBox3 8,10,30,eax,40,224
-.nobox
-
-    mov dl,[GUIWincol]
-    DrawGUIWinBox 8,10,29,120,29,dl
-    mov dl,[GUIWincol]
-    add dl,1
-    DrawGUIWinBox 8,9,30,8,40,dl
-    mov dl,[GUIWincol]
-    add dl,4
-    DrawGUIWinBox 8,10,41,120,41,dl  ; 0,1,0,1
-    mov dl,[GUIWincol]
-    add dl,3
-    DrawGUIWinBox 8,122,30,121,40,dl ; 2,0,1,0
+    div ecx
+.drawbar
+    DrawNetTransferBar 8
     ret
 
 GUITCPStateText1 db 'SENDING STATUS',0
 GUITCPStateText2 db 'RECEIVING STATUS',0
 GUITCPStateText3 db 'CANCEL',0
+
+%ifdef PUBLIC_SELECTOR
+DisplayROMTransfer:
+    cmp byte[CNetType],20
+    jne near .done
+    cmp dword[CartProgress],0
+    jl near .done
+    mov dword[GUIwinposx+ROMTransferWindow*4],52
+    mov dword[GUIwinposy+ROMTransferWindow*4],84
+    mov byte[cwindrawn],0
+    GUIDrawWindowBox ROMTransferWindow,CartTransferTitle,0
+    cmp byte[CartSending],0
+    je near .receive
+    DrawNetTransferCaption ROMTransferWindow,CartSendingText
+    jmp .bar
+.receive
+    DrawNetTransferCaption ROMTransferWindow,CartReceivingText
+.bar
+    imul eax,[CartProgress],110
+    xor edx,edx
+    mov ecx,100
+    div ecx
+    DrawNetTransferBar ROMTransferWindow
+.done
+    ret
+
+CartTransferTitle db 'ROM TRANSFER',0
+CartSendingText db 'SENDING ROM',0
+CartReceivingText db 'RECEIVING ROM',0
+%endif
 
 DisplayNetIPXStart:
     DrawGUIButton 8,53,48,87,59,GUINetTextZ,34,0,0
@@ -4551,27 +4592,6 @@ DisplayNetOptnsChatWindow:
     GUIOuttextwin2 8,6,130,GUINetTextV
     GUIOuttextwin2 8,110,130,GUINetTexta
 .donechatcontrols
-%ifdef PUBLIC_SELECTOR
-    cmp dword[CartProgress],0
-    jl .nocartprogress
-    DrawGUIWinBox 8,7,88,180,111,167
-    mov byte[GUItextcolor],221
-    cmp byte[CartSending],0
-    je .receivingcart
-    GUIOuttextwin2 8,10,91,CartSendingText
-    jmp .drawcartbar
-.receivingcart
-    GUIOuttextwin2 8,10,91,CartReceivingText
-.drawcartbar
-    DrawGUIWinBox 8,10,99,121,110,221
-    DrawGUIWinBox 8,11,100,120,109,167
-    mov eax,[CartProgress]
-    test eax,eax
-    jz .nocartprogress
-    add eax,10
-    DrawGUIWinBox3 8,11,100,eax,109,224
-.nocartprogress
-%endif
 
     ; #############
 ;    mov eax,[CViewLoc]
@@ -4587,10 +4607,6 @@ DisplayNetOptnsChatWindow:
     ret
 
 NEWSYM GUINCStA, dd 0,0,0
-%ifdef PUBLIC_SELECTOR
-CartSendingText db 'SENDING ROM',0
-CartReceivingText db 'RECEIVING ROM',0
-%endif
 NEWSYM CNetType, db 0
 %ifdef ZSNES_138N
 NEWSYM PublicFrame60, db 0
@@ -5189,8 +5205,7 @@ DisplayGUIOptns:
     mov byte[GUItextcolor],al
     GUIOuttextwin2 10,6,111,GUIGUIOptnsText1
     GUIOuttextwin2 10,6,16,GUIGUIOptnsText5
-%ifdef __WIN32__
-%ifdef ZSNES_138N
+%ifdef PUBLIC_SELECTOR
     mov dword[GUITemp],GUIIconDataCheckBoxUC
     cmp byte[ClassicLobby],0
     je .classicbox
@@ -5198,6 +5213,7 @@ DisplayGUIOptns:
 .classicbox
     GUIDisplayIconWin 10,124,63,[GUITemp]
 %endif
+%ifdef __WIN32__
     GUIOuttextwin2 10,6,160,GUIGUIOptnsTextD
     mov dword[GUITemp],GUIIconDataCheckBoxUC
     cmp byte[TrapMouseCursor],1

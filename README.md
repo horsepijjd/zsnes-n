@@ -14,9 +14,11 @@
 
 **ROM transfer**
 
-![ZSNES-N netplay screen while a guest receives the host's cartridge image](docs/screenshots/rom-transfer.png)
+![Separate ZSNES-N ROM Transfer dialog showing a guest receiving the cartridge](docs/screenshots/rom-transfer.png)
 
 ## Testing
+
+Run `./linux-testing/test.sh` for the Linux or WSLg GUI suite. It uses sibling server checkouts, builds missing executables once, and saves screenshots. Use `--no-build` to require existing binaries. [Linux testing quick start](linux-testing/README.md)
 
 Use `sh test-linux.sh --gui --emulator-only` to run the prebuilt SDL clients under Linux or WSLg. With prebuilt ZLinker and a ZBattle II checkout beside ZSNES-N, `sh test-linux.sh --gui` also exercises the lobby and waiting-game browser. [Linux GUI test guide](zsnes-1.37N/LINUX-GUI.md)
 

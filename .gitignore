@@ -18,3 +18,4 @@ zguicfgl.dat
 *.zs[0-9t]
 *.zm[0-9v]
 /screenshots/
+/linux-testing/screenshots/

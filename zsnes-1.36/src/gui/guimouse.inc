@@ -2911,9 +2911,9 @@ DisplayGUIOptnsClick:
     GUIClickCButton 12,188,byte[AllowMultipleInst]
     GUIClickCButton 124,33,byte[MouseWheel]
     GUIClickCButton 124,53,byte[TrapMouseCursor]
-%ifdef ZSNES_138N
-    GUIClickCButton 124,63,byte[ClassicLobby]
 %endif
+%ifdef PUBLIC_SELECTOR
+    GUIClickCButton 124,63,byte[ClassicLobby]
 %endif
     GUIClickCButtonI 124,43,byte[FilteredGUI]
     GUIPButtonHole 48,108,byte[CurPalSelect],0
