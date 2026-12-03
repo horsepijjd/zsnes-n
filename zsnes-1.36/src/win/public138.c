@@ -300,7 +300,7 @@ void PublicLobbyClick(int x, int y) {
                 clicked_id = id;
             }
         }
-    } else if (y >= 56 && y <= 67) {
+    } else if (x <= 229 && y >= 57 && y <= 65) {
         list_focus = 0;
         last_click = 0;
     }
@@ -354,7 +354,9 @@ void PublicDrawLobby(int blink) {
         int visible = WIDTH - editing;
         sprintf(shown, "%s%s", entry + (len > visible ? len - visible : 0), editing && blink ? "_" : "");
     }
-    PublicDrawText(7, 58, 221, shown);
+    /* Match the original send box's inset and offset shadow. */
+    PublicDrawText(9, 60, 223, shown);
+    PublicDrawText(8, 59, 221, shown);
     PublicDrawText(7, 70, 163, "GAME                   P   VER   ST");
     for (i = 0; i < GAME_ROWS && PublicGameTop + i < PublicGameCount; ++i)
         PublicDrawText(7, 80 + i * 8, PublicGameTop + i == cursor ? 223 : 221,

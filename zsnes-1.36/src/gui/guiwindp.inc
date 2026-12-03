@@ -4368,7 +4368,8 @@ DisplayNetOptnsChatWindow:
     jmp .nopublicpads
 .ordinarylobby
     DrawGUIWinBox 8,5,13,230,53,167
-    DrawGUIWinBox 8,5,56,230,66,167
+    ; The scrollbars cover the final column of the history and room boxes.
+    DrawGUIWinBox 8,5,57,229,65,167
     DrawGUIWinBox 8,5,79,230,127,167
     PublicDrawScrollBar 13,5,PublicChatTop,PublicChatCount,PublicChatBar,17
     PublicDrawScrollBar 79,6,PublicGameTop,PublicGameCount,PublicGameBar,19

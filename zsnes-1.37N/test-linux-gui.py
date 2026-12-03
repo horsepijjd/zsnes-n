@@ -6,6 +6,7 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+from queue import Empty, Queue
 import re
 import select
 import shutil
@@ -14,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 from urllib.request import urlopen
 
@@ -88,8 +90,15 @@ class Window:
                  for i, ch in enumerate(text)
                  for k, bits in enumerate(self.font[ch])
                  for j in range(5)]
-        fg = next(color(px, py) for px, py, lit in cells if lit)
-        return all((color(px, py) == fg) == lit for px, py, lit in cells)
+        fg_x, fg_y = next((px, py) for px, py, lit in cells if lit)
+        # The SDL blitter and the Windows reference captures can differ by one raster line.
+        for shift in (0, -1, 1):
+            if not 0 <= y + shift <= 219:
+                continue
+            fg = color(fg_x, fg_y + shift)
+            if all((color(px, py + shift) == fg) == lit for px, py, lit in cells):
+                return True
+        return False
 
     def click(self, x, y):
         self.dump()
@@ -131,6 +140,8 @@ def run_child(stack, command, work, env=None, **options):
                 process.kill()
                 process.wait()
         process.stdout.close()
+        if process.stdin:
+            process.stdin.close()
 
     stack.callback(stop)
     return process
@@ -221,9 +232,59 @@ def in_room(window):
     return window.matches(11, 150, "PLAYER SELECT") or window.matches(36, 160, "PLAYER SELECT")
 
 
-def name_public_client(window, name):
-    wait_for(lambda: window.matches(12, 90, "GAME"), "public lobby nickname entry")
-    window.type_line("/NICK " + name)
+class LobbyRoster:
+    def __init__(self, server):
+        self.server = server
+        self.lines = Queue()
+        Thread(target=self.read_lines, daemon=True).start()
+
+    def read_lines(self):
+        for line in self.server.stdout:
+            self.lines.put(line.decode(errors="replace").strip())
+        self.lines.put(None)
+
+    def users(self):
+        self.server.stdin.write(b"roster\n")
+        self.server.stdin.flush()
+        deadline = time.monotonic() + 5
+        users = {}
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0, deadline - time.monotonic()))
+            except Empty:
+                raise RuntimeError("ZLinker did not reply to the roster request") from None
+            if line is None:
+                raise RuntimeError("ZLinker closed its control pipe")
+            if line == "op-begin":
+                users.clear()
+            elif line == "op-end":
+                return users
+            elif line.startswith("op-user #"):
+                peer, _, name = line.removeprefix("op-user #").partition(" ")
+                users[peer] = name.partition(" | ")[0]
+
+
+def name_public_client(window, roster, previous_users, name):
+    def new_peer():
+        joined = roster.users().keys() - previous_users
+        return next(iter(joined), None)
+
+    try:
+        peer = wait_for(new_peer, f"ZLinker did not complete the lobby handshake for {name}")
+    except AssertionError:
+        window.capture(f"nickname-{name.lower()}-connection")
+        raise
+
+    for attempt in range(2):
+        window.type_line("/NICK " + name)
+        try:
+            wait_for(lambda: roster.users().get(peer) == name,
+                     f"ZLinker did not accept {name} after SDL entered the nickname", seconds=3)
+            return
+        except AssertionError:
+            if attempt == 1:
+                window.capture(f"nickname-{name.lower()}-input")
+                raise
 
 
 def toggle_old_lobby(window):
@@ -285,15 +346,18 @@ def check_netplay(args, work, font, convert):
             directory_port = int(line(directory, "Netplay port").split()[-1])
             publication = "master_name=GUI FIXTURE\nmaster_url=" + url + "/heartbeat\n"
         config.write_text("require_rom=false\nrom_transfer=all\n" + publication)
-        server = run_child(stack, [str(args.server), "--bind", "127.0.0.1:0", "--config", str(config)], work)
+        server = run_child(stack, [str(args.server), "--bind", "127.0.0.1:0", "--config", str(config),
+                                   "--control"], work, stdin=subprocess.PIPE)
         port = int(line(server, "ZLinker listening").split()[3].rsplit(":", 1)[1])
+        roster = LobbyRoster(server)
         observer = stack.enter_context(socket.create_connection(("127.0.0.1", port), timeout=5))
         observer.sendall(b"ID\xde138n\x01FOBS\0")
         query(observer, b"/CREATE GUI TEST", b"CREATED #0")
         lobby = f"zsnes://127.0.0.1:{port}"
         with ExitStack() as client:
+            previous_users = roster.users()
             window = open_window(client, args.client, work, 2, font, args.screenshots, convert, lobby)
-            name_public_client(window, "GUITCP")
+            name_public_client(window, roster, previous_users, "GUITCP")
             wait_for(lambda: window.matches(7, 22, "CONNECTED TO"), "public TCP lobby")
             wait_for(lambda: window.matches(12, 100, "GUI TEST"), "public waiting room")
             window.capture("public-lobby-tcp")
@@ -310,8 +374,9 @@ def check_netplay(args, work, font, convert):
         print("PASS public lobby, room list and keyboard join over TCP", flush=True)
 
         with ExitStack() as client:
+            previous_users = roster.users()
             window = open_window(client, args.client, work, 2, font, args.screenshots, convert, lobby + "/game/0/udp")
-            name_public_client(window, "GUIUDP")
+            name_public_client(window, roster, previous_users, "GUIUDP")
             wait_for(lambda: in_room(window), "room joined from the UDP link")
             window.capture("public-room-udp")
         print("PASS room opened through a UDP link", flush=True)
@@ -334,15 +399,17 @@ def check_netplay(args, work, font, convert):
                 window.click(25, 46)
                 wait_for(lambda: window.matches(12, 166, "GAME #0 GUI TEST"), "waiting-game details")
                 window.capture("directory-waiting-game")
+                previous_users = roster.users()
                 window.key("Return")
-                name_public_client(window, "GUIDIR")
+                name_public_client(window, roster, previous_users, "GUIDIR")
                 wait_for(lambda: in_room(window), "directory handoff to game")
                 window.capture("directory-joined")
             print("PASS ZBattle II server and game lists, details and handoff", flush=True)
 
         with ExitStack() as client:
+            previous_users = roster.users()
             window = open_window(client, args.client, work, 2, font, args.screenshots, convert, lobby + "/game/0")
-            name_public_client(window, "GUIROM")
+            name_public_client(window, roster, previous_users, "GUIROM")
             wait_for(lambda: in_room(window), "TCP room for ROM transfer")
             check_rom_transfer(window, observer, work)
 
