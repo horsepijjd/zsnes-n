@@ -72,6 +72,10 @@ ifneq ($(filter 137 138,$(RELEASE)),)
 include release137.mk
 CFLAGS += $(NDEFS) -DNO_PNG -fcommon -std=gnu89
 ASMFLAGS += -I./ $(NDEFS) -DNO_PNG
+# NASM's multipass optimizer takes several minutes on this macro-heavy module.
+ifneq ($(findstring nasm,$(notdir $(ASM))),)
+$(VIDEODIR)/newg162.o: ASMFLAGS += -O1
+endif
 LIBS = -lm
 # Internet netplay over Watt-32. Its BSD headers replace DJGPP's socket
 # headers, so they are visible only to the network objects.
