@@ -5,3 +5,5 @@
 - Use the 1.38N client for updated nickname admission, controller selection, and game and save transfers. The packages also include 1.37N as a separate executable.
 
 Use separate writable emulator directories for different players on one machine. The Windows release has modern MSVC and VC6 builds. The Linux i386 package uses SDL 1.2.
+
+The source release includes the 1.37N and 1.38N DOS build and test scripts. The [DOS guide](DOS.md) covers TCP and UDP Internet netplay, the 1.38N public lobby and ROM transfer, IPX, and modem play.

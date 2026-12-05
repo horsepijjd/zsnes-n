@@ -81,8 +81,8 @@ ifeq ($(RELEASE),138)
 NETOBJ += win/public138.o win/netdirect.o win/netcart.o
 endif
 MAINOBJ += $(NETOBJ)
-LIBS = -L$(WATT32)/lib -lwatt -lm
-$(NETOBJ): CFLAGS += -I$(WATT32)/inc
+LIBS = -L"$(WATT32)/lib" -lwatt -lm
+$(NETOBJ): CFLAGS += -I"$(WATT32)/inc"
 $(NETOBJ): win/net_platform.h
 # The binary-only IPX object exports its socket number as `socket', which
 # collides with the BSD function. Link a copy with that symbol renamed.

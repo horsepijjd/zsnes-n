@@ -4,6 +4,8 @@
 
 The Windows archives include separate 1.37N and 1.38N executables. Extract the version you want to a writable directory, then open its executable. ZLinker hosts ZSNES rooms, and the Rust ZBattle II directory lists ZSNES and VirtuaNES-K games. The 1.38N Windows archive also includes the optional `zsnes://` link registration script.
 
+The source release includes DOS build scripts for 1.37N and 1.38N, DOSBox-X tests, and instructions for using Internet, IPX and modem netplay. See the [DOS guide](DOS.md) for the external build inputs and local ZIP packaging.
+
 ## Screenshots
 
 **Waiting games**

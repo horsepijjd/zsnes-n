@@ -12,8 +12,37 @@ param([string]$ServerExe = "$PSScriptRoot/../zlinker-rs/zlinker-private.exe",
       [ValidateRange(1,5)][int]$Players = 3,
       [string]$ClientExe = "$PSScriptRoot/zsnes136n.exe",
       [switch]$ZipRom, [switch]$RecordMovie, [switch]$CheckVideo, [switch]$Macro,
-      [ValidateSet('Standard','SA1','SuperFX')][string]$Cartridge = 'Standard')
+      [ValidateSet('Standard','SA1','SuperFX')][string]$Cartridge = 'Standard',
+      # Pads (0-based) that run the DOS client in DOSBox-X instead of $ClientExe.
+      [int[]]$DosPads = @(), [string]$DosClientExe, [string]$DosBoxExe, [string]$PacketDriver,
+      # Saves DOSBox-X window captures of DOS pads after joining and after the run.
+      [string]$DosScreenshotDir, [string]$DosScreenshotName = 'dos',
+      # Pads (0-based) that run an i386 SDL client in WSL. The ZLinker server then
+      # runs in WSL too, because WSL cannot open connections to Windows.
+      [int[]]$LinuxPads = @(), [string]$LinuxClientExe,
+      [string]$LinuxServerExe = "$PSScriptRoot/../zlinker-rs/target/debug/zlinker-private")
 $ErrorActionPreference = 'Stop'
+if ($DosPads.Count) {
+    if (!$DosClientExe) { throw '-DosPads needs -DosClientExe' }
+    if ($CheckVideo) { throw '-CheckVideo reads the Windows surface and cannot check DOS pads' }
+    if (@($DosPads | Where-Object { $_ -lt 0 -or $_ -ge $Players }).Count) { throw '-DosPads must name pads below -Players' }
+    . "$PSScriptRoot/../zsnes-1.37N/dosbox-common.ps1"
+    $dosBox = Find-DosBox $DosBoxExe
+    $dosClient = Get-Item -LiteralPath $DosClientExe
+}
+$serverHost = '127.0.0.1'
+$dosServerHost = '10.0.2.2'
+if ($LinuxPads.Count) {
+    if (!$LinuxClientExe) { throw '-LinuxPads needs -LinuxClientExe' }
+    if ($CheckVideo -or $ImpairUdp) { throw '-CheckVideo and -ImpairUdp run only on Windows pads' }
+    if (@($LinuxPads | Where-Object { $_ -lt 0 -or $_ -ge $Players -or $DosPads -contains $_ }).Count) { throw '-LinuxPads must name other pads below -Players' }
+    function ConvertTo-WslPath([string]$path) { (wsl.exe wslpath -a ($path -replace '\\','/')).Trim() }
+    $linuxClient = ConvertTo-WslPath (Resolve-Path -LiteralPath $LinuxClientExe).Path
+    $wslServer = ConvertTo-WslPath (Resolve-Path -LiteralPath $LinuxServerExe).Path
+    $serverHost = (wsl.exe -e sh -c "ip -4 -o addr show eth0 | sed 's/.*inet \([0-9.]*\).*/\1/'").Trim()
+    $dosServerHost = $serverHost
+    $guiAck = Join-Path $PSScriptRoot '../zsnes-1.37N/tests/gui-acknowledged.dat'
+}
 $manualStart = $PublicRooms -and !$ChatMode
 $largeSA1 = $Cartridge -eq 'SA1' -and $PSBoundParameters.ContainsKey('RomKiB')
 $roomInfo = @()
@@ -184,7 +213,7 @@ function New-TestRom {
 try {
     if ($ImpairUdp -and !('UdpLossRelay' -as [type])) { Add-Type -Path "$PSScriptRoot/fixtures/UdpLossRelay.cs" }
     $log=Join-Path $root.FullName 'server.log'
-    $serverArgs="--bind 127.0.0.1:$Port"
+    $serverArgs=if ($LinuxPads.Count) { "--bind 0.0.0.0:$Port" } else { "--bind 127.0.0.1:$Port" }
     if ($Monitor) { $serverArgs+=' --monitor' }
     if ($ChatMode -and (!$PublicRooms -or $Players -ne 1)) {throw '-ChatMode requires -PublicRooms -Players 1'}
     if ($TransferRom -and !$PublicRooms) {throw '-TransferRom requires a public room'}
@@ -192,13 +221,17 @@ try {
         $config = Join-Path $root.FullName 'zlinker.conf'
         Set-Content -Encoding ASCII -LiteralPath $config -Value @('ping_seconds=1','timeout_seconds=5')
         if ($TransferRom) { Add-Content -Encoding ASCII -LiteralPath $config -Value 'rom_transfer=rom_rooms' }
-        $serverArgs += ' --config "' + $config + '"'
+        $serverArgs += ' --config "' + $(if ($LinuxPads.Count) { ConvertTo-WslPath $config } else { $config }) + '"'
     }
     if ($IndividualDelay -and (!$PublicRooms -or $Latency+$Players-1 -gt 19)) {throw 'Individual delay needs a public room and per-player delays of at most 19 ticks'}
     if ($manualStart) {
         $start = New-Object Diagnostics.ProcessStartInfo
         $start.FileName = (Resolve-Path -LiteralPath $ServerExe).Path
         $start.Arguments = "$serverArgs --control"
+        if ($LinuxPads.Count) {
+            $start.FileName = 'wsl.exe'
+            $start.Arguments = "-e $wslServer $serverArgs --control"
+        }
         $start.WorkingDirectory = $root.FullName
         $start.UseShellExecute = $false
         $start.CreateNoWindow = $true
@@ -208,22 +241,55 @@ try {
         $server = [Diagnostics.Process]::Start($start)
         $serverErrors = $server.StandardError.ReadToEndAsync()
     } else {
-        $server = Start-Process (Resolve-Path -LiteralPath $ServerExe).Path -ArgumentList $serverArgs -WorkingDirectory $root.FullName -WindowStyle Hidden -RedirectStandardError $log -PassThru
+        if ($LinuxPads.Count) {
+            $server = Start-Process wsl.exe -ArgumentList "-e $wslServer $serverArgs" -WorkingDirectory $root.FullName -WindowStyle Hidden -RedirectStandardError $log -PassThru
+        } else {
+            $server = Start-Process (Resolve-Path -LiteralPath $ServerExe).Path -ArgumentList $serverArgs -WorkingDirectory $root.FullName -WindowStyle Hidden -RedirectStandardError $log -PassThru
+        }
     }
     $children+=$server
     $saveBytes = switch ($Cartridge) { 'SA1' {131072} 'SuperFX' {65536} default {8192} }
     $rom=New-TestRom
     $dirs=@()
+    $dosSaveDirs=@()
+    $dosBoxes=@{}
+    function Save-DosShots([string]$stage) {
+        if (!$DosScreenshotDir) { return }
+        New-Item -ItemType Directory -Force $DosScreenshotDir | Out-Null
+        foreach ($pad in $dosBoxes.Keys) {
+            Save-WindowImage $dosBoxes[$pad] (Join-Path $DosScreenshotDir "$DosScreenshotName-P$($pad+1)-$stage.png")
+        }
+    }
     $client = Get-Item -LiteralPath $ClientExe
     $stride = if ($Players -gt 3) { 10 } else { 6 }
     $expectedSeats = @()
     foreach ($pad in 0..($Players-1)) {
         $dir=New-Item -Type Directory (Join-Path $root.FullName "P$($pad+1)")
-        $saveDir=New-Item -Type Directory (Join-Path $dir 'save files')
+        $isDos = $DosPads -contains $pad
+        $isLinux = $LinuxPads -contains $pad
+        if ($isLinux) {
+            # HOME holds the SDL profile. The acknowledged GUI file skips the reminder.
+            $saveDir=New-Item -Type Directory (Join-Path $dir 'saves')
+            $profile=New-Item -Type Directory (Join-Path $dir 'home/.zsnes')
+            Set-Content -Encoding ASCII (Join-Path $profile 'zsnesl.cfg') "SaveDirectory = $(ConvertTo-WslPath $saveDir.FullName)/"
+            Copy-Item -LiteralPath $guiAck -Destination (Join-Path $profile 'zguicfgl.dat')
+        } elseif ($isDos) {
+            # The DOS guest sees this directory as C:\ and needs 8.3 names.
+            $saveDir=New-Item -Type Directory (Join-Path $dir 'SAVES')
+            Set-Content -Encoding ASCII (Join-Path $dir 'zsnes.cfg') 'SaveDirectory = C:\SAVES'
+            Copy-Item -LiteralPath $dosClient.FullName -Destination (Join-Path $dir 'ZSNESN.EXE')
+            if (Test-Path -LiteralPath (Join-Path $dosClient.DirectoryName 'CWSDPMI.EXE')) {
+                Copy-Item -LiteralPath (Join-Path $dosClient.DirectoryName 'CWSDPMI.EXE') -Destination $dir.FullName
+            }
+        } else {
+            $saveDir=New-Item -Type Directory (Join-Path $dir 'save files')
+            Set-Content -Encoding ASCII (Join-Path $dir 'zsnesw.cfg') "SaveDirectory = $($saveDir.FullName)"
+            Get-ChildItem -Path $client.DirectoryName -Filter '*.dll' | Copy-Item -Destination $dir.FullName
+            Copy-Item -LiteralPath $client.FullName -Destination $dir.FullName
+        }
         $dirs+=$saveDir.FullName
-        Set-Content -Encoding ASCII (Join-Path $dir 'zsnesw.cfg') "SaveDirectory = $($saveDir.FullName)"
-        Get-ChildItem -Path $client.DirectoryName -Filter '*.dll' | Copy-Item -Destination $dir.FullName
-        Copy-Item -LiteralPath $client.FullName -Destination $dir.FullName
+        # 8-bit DOS modes and the SDL dummy driver may omit the 64x56 thumbnail.
+        if ($isDos -or $isLinux) { $dosSaveDirs+=$saveDir.FullName }
         [IO.File]::WriteAllBytes((Join-Path $dir 'sync.sfc'),$rom)
         if ($ZipRom) {
             Add-Type -AssemblyName System.IO.Compression
@@ -277,7 +343,7 @@ try {
             $relays += $relay
             $clientPort = $relay.Port
         }
-        $start.Arguments="/${protocol}CCN2 P$($pad+1) `"$($dir.FullName)`" 127.0.0.1"
+        $start.Arguments="/${protocol}CCN2 P$($pad+1) `"$($dir.FullName)`" $serverHost"
         $start.WorkingDirectory=$dir.FullName
         $start.UseShellExecute=$false
         $start.WindowStyle='Hidden'
@@ -309,7 +375,36 @@ try {
         if ($DisableRollback) { $start.EnvironmentVariables['ZSNES_NETPLAY_TEST_NO_ROLLBACK']='1' }
         if ($SramSource -eq 'P2') { $start.EnvironmentVariables['ZSNES_NETPLAY_TEST_SRAM']='Remote' }
         if ($SramSource -eq 'None') { $start.EnvironmentVariables['ZSNES_NETPLAY_TEST_SRAM']='None' }
-        $children+=[Diagnostics.Process]::Start($start)
+        if ($isLinux) {
+            $environment=@("HOME=$(ConvertTo-WslPath (Join-Path $dir 'home'))", 'SDL_VIDEODRIVER=dummy', 'SDL_AUDIODRIVER=dummy',
+                            'ZSNES_SANTA=off', 'ZSNES_APRIL_FOOLS=off', "ZSNES_TEST_CONNECT=$protocol", "ZSNES_TEST_NICK=P$($pad+1)",
+                            "ZSNES_TEST_DIR=$(ConvertTo-WslPath $dir.FullName)", 'ZSNES_TEST_HOST=127.0.0.1')
+            foreach ($name in @($start.EnvironmentVariables.Keys)) {
+                if ($name -like 'ZSNES_NETPLAY_TEST_*') { $environment += "$($name.ToUpperInvariant())=$($start.EnvironmentVariables[$name])" }
+            }
+            $environment = @($environment | Where-Object { $_ -notlike 'ZSNES_NETPLAY_TEST_INPUT=*' }) + "ZSNES_NETPLAY_TEST_INPUT=$(ConvertTo-WslPath $inputPath)"
+            $linux=New-Object Diagnostics.ProcessStartInfo
+            $linux.FileName='wsl.exe'
+            $linux.Arguments="--cd $(ConvertTo-WslPath $dir.FullName) -e env $(($environment | ForEach-Object { '`"' + $_ + '`"' }) -join ' ') $linuxClient"
+            $linux.UseShellExecute=$false
+            $linux.CreateNoWindow=$true
+            $children+=[Diagnostics.Process]::Start($linux)
+        } elseif ($isDos) {
+            # Same settings, passed through the DOS environment. The guest reaches
+            # the host loopback, including UDP relays, at 10.0.2.2.
+            $environment=@{}
+            foreach ($name in @($start.EnvironmentVariables.Keys)) {
+                if ($name -like 'ZSNES_NETPLAY_TEST_*') { $environment[$name.ToUpperInvariant()]=$start.EnvironmentVariables[$name] }
+            }
+            $environment['ZSNES_NETPLAY_TEST_INPUT']='C:\INPUT.BIN'
+            $command="ZSNESN.EXE /${protocol}CCN2 P$($pad+1) C:\ $dosServerHost"
+            # Dismiss the one-time GUI reminder from inside the guest.
+            $config=New-DosBoxConfig $dir.FullName @('AUTOTYPE -w 6 -p 1 z',$command) $environment ('AC:DE:48:88:99:{0:X2}' -f (0xA0+$pad)) -Network -PacketDriver $PacketDriver
+            $dosBoxes[$pad]=Start-DosBox $dosBox $config
+            $children+=$dosBoxes[$pad]
+        } else {
+            $children+=[Diagnostics.Process]::Start($start)
+        }
         if ($manualStart) {
             $seat = $pad+1
             $wireTransport = if ($protocol -eq 'U') { 'UDP' } else { 'TCP' }
@@ -327,7 +422,7 @@ try {
             }
             continue
         }
-        $deadline=(Get-Date).AddSeconds(20)
+        $deadline=(Get-Date).AddSeconds($(if ($isDos) {60} else {20}))
         while (!(Select-String -LiteralPath $log -Pattern "peer $pad connected" -Quiet)) {
             if ($server.HasExited -or (Get-Date) -gt $deadline) { throw "Failed to connect player $($pad+1): $(Get-Content $log -Raw)" }
             Start-Sleep -Milliseconds 50
@@ -342,7 +437,11 @@ try {
         Send-Operator '/J 0'
         Send-Operator '/S'
     }
+    Save-DosShots 'joined'
     $timeout=if ($TransferRom) {45+[math]::Ceiling($rom.Length/16384)} else {45}
+    # Emulated DOS machines start more slowly and run the frame loop on an emulated CPU.
+    if ($DosPads.Count) { $timeout+=90 }
+    if ($LinuxPads.Count) { $timeout+=30 }
     $deadline=(Get-Date).AddSeconds($timeout)
     # Only an assigned public room negotiates the one-sample-per-vblank cadence.
     $vblanksPerSample = if ($manualStart) { 1 } else { 2 }
@@ -357,7 +456,8 @@ try {
             }
             Start-Sleep -Milliseconds 50
             $info=Get-Item -LiteralPath $file -ErrorAction SilentlyContinue
-        } until ($info -and $info.Length -ge 274047)
+        } until ($info -and $info.Length -ge $(if ($dosSaveDirs -contains $dir) {266879} else {274047}))
+        if ($dosSaveDirs -contains $dir) { Save-DosShots 'played' }
         $state=[IO.File]::ReadAllBytes($file)
         $ascii=[Text.Encoding]::ASCII.GetString($state)
         $tag=$ascii.IndexOf('P3INPUT!',[StringComparison]::Ordinal)
@@ -387,9 +487,18 @@ try {
             # Enhancement-chip RAM is embedded in the savestate. The native movie
             # header follows the state, then the GUI loader's regular SRAM block
             # (capped at 64 KiB) and finally the controller stream.
-            $version=$movieImage.LastIndexOf('1.37',[StringComparison]::Ordinal)
-            if ($version -lt 11 -or $movie[$version-9] -ne 1) { throw "Missing native movie header in $moviePath" }
-            $offset=$version+5+[Math]::Min($saveBytes,65536)
+            $header=$movieImage.LastIndexOf('1.37',[StringComparison]::Ordinal)-11
+            if ($header -lt 0 -or $header+16 -gt $movie.Length -or
+                $movie[$header+1] -ne 0x2e -or $movie[$header+2] -ne 1) {
+                throw "Missing 1.36 movie header with multitap metadata in $moviePath"
+            }
+            if ([BitConverter]::ToUInt32($movie,$header+7) -gt 3) {
+                throw "Invalid 1.36 execution state in $moviePath"
+            }
+            if ($movie[$header+15] -gt 1 -or ($Players -gt 2 -and $movie[$header+15] -ne 1)) {
+                throw "Invalid multitap setting in $moviePath"
+            }
+            $offset=$header+16+[Math]::Min($saveBytes,65536)
             $moviePads=@(0,0,0,0,0)
             $frame=0
             while ($offset -lt $movie.Length) {
@@ -472,6 +581,11 @@ try {
 } finally {
     foreach ($relay in $relays) { $relay.Dispose() }
     foreach ($p in $children) { if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() } }
+    # Killing wsl.exe leaves the Linux processes running.
+    if ($LinuxPads.Count) {
+        wsl.exe -e pkill -f $linuxClient
+        wsl.exe -e pkill -f $wslServer
+    }
     if ($serverErrors -and $serverErrors.IsCompleted) { Write-Verbose $serverErrors.Result }
     $resolved=(Resolve-Path -LiteralPath $root.FullName).Path
     if ((Split-Path $resolved -Parent) -eq (Resolve-Path $env:TEMP).Path -and

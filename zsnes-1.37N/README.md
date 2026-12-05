@@ -59,7 +59,7 @@ The Linux **Config → Video** menu includes 3× through 9× integer windows, 72
 
 Run `sh test-linux.sh --gui --emulator-only` to test prebuilt clients on a Linux desktop, WSLg or Xvfb. The [Linux GUI test guide](LINUX-GUI.md) lists the optional netplay checks and screenshot settings.
 
-In PowerShell, run `.\zsnes-1.37N\build-dos.ps1` with Windows-hosted DJGPP, GNU Make, and NASM or Yasm. Use `-Djgpp`, `-Make`, and `-Assembler` for tools outside their default locations. The script builds in a temporary tree and writes `zsnes-1.37N/zs137dos.exe` for a DOS environment with DPMI. Both builds include the in-memory ROM reader. The supplied build scripts use BMP for screenshots.
+See the [DOS guide](../DOS.md) for 1.37N and 1.38N DOS builds, DPMI options, netplay setup, and DOSBox-X tests. The DOS and SDL builds include the in-memory ROM reader and use BMP screenshots.
 
 ## Security and compatibility
 

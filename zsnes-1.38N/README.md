@@ -2,6 +2,8 @@
 
 Run `zsnes138n.exe`, open **Netplay → Internet**, enter your nickname, server address and port, then click **Connect to Server**. Long hostnames and IPv6 addresses scroll horizontally in the address field. A fresh profile uses 44,100 Hz stereo sound. Your saved audio settings take precedence. Fire uses its own effect when Santa is enabled.
 
+See the [DOS guide](../DOS.md) for the DOS build, Internet and legacy transports, and DOSBox-X tests.
+
 ## Public lobby
 
 The public lobby appears inside the ZSNES GUI when the server identifies itself with `HELLO`. The title shows the connected address and port. The chat, game list, and selected game's details each have a ZSNES scrollbar. Select a row to read the full name, settings, and controller assignments below it. Click **Join**, double-click the row, or press Enter with the list focused. Enter in the chat entry sends your message. Tab switches between the entry and the list. **Misc → GUI Options → OLD NETPLAY UI** switches to chat-only mode immediately. Joining a room assigns a free controller and shows the room's controller and save controls. After leaving a loaded game, use the five lobby checkboxes to choose controllers for solo play. Use **Game → Load** to select a cartridge.

@@ -30,7 +30,7 @@ def package(target, output):
             dest = folder / asset
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / source, dest)
-        if target.startswith("windows"):
+        if target.startswith("windows") or target == "dos-x86":
             archive = Path(shutil.make_archive(str(output / base), "zip", temp, base))
         else:
             archive = output / f"{base}.tar.gz"
@@ -46,6 +46,7 @@ if __name__ == "__main__":
     manifest = json.loads((ROOT / "release-files.json").read_text(encoding="utf-8"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=manifest["targets"])
-    parser.add_argument("--output", type=Path, default=ROOT / "dist")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    package(args.target, args.output.resolve())
+    default_output = ROOT / ("build/dos-packages" if args.target == "dos-x86" else "dist")
+    package(args.target, (args.output or default_output).resolve())
