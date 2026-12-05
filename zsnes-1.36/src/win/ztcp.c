@@ -83,14 +83,19 @@
 #include <stdio.h>
 #include "net_platform.h"
 
-#ifdef __LINUX__
+#ifdef NET_POSIX
 typedef unsigned int UINT;
 typedef struct sockaddr_in SOCKADDR_IN;
 typedef struct sockaddr *LPSOCKADDR;
 typedef struct hostent HOSTENT, *LPHOSTENT;
 typedef struct in_addr *LPIN_ADDR;
 #define CopyMemory memcpy
+#ifdef __DJGPP__
+/* stderr would draw over the VESA screen; the GUI reports the failure. */
+#define MessageBox(window,text,title,flags) ((void)0)
+#else
 #define MessageBox(window,text,title,flags) fprintf(stderr,"%s: %s\n",title,text)
+#endif
 #endif
 
 #ifdef ZSNES_138N
@@ -1170,7 +1175,9 @@ int GetLeft()
 {
    int retval;
    int tempsize;
-#ifdef __LINUX__
+#ifdef __DJGPP__
+   retval = ioctlsocket(gamesocket,FIONREAD,(char *)&tempsize);
+#elif defined(__LINUX__)
    retval = ioctl(gamesocket,FIONREAD,&tempsize);
 #else
    retval = ioctlsocket(gamesocket,FIONREAD,(u_long *)&tempsize);
@@ -1311,6 +1318,11 @@ int GetData(int dsize,unsigned char *dptr)
 
 void GetHostName()
 {
+#ifdef __DJGPP__
+  extern void DOSNetDescribe(void);
+  DOSNetDescribe();
+  return;
+#endif
   HOSTENT* phe;
 
   if (!NetStartup()){

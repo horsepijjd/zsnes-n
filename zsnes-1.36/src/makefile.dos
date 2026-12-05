@@ -73,6 +73,23 @@ include release137.mk
 CFLAGS += $(NDEFS) -DNO_PNG -fcommon -std=gnu89
 ASMFLAGS += -I./ $(NDEFS) -DNO_PNG
 LIBS = -lm
+# Internet netplay over Watt-32. Its BSD headers replace DJGPP's socket
+# headers, so they are visible only to the network objects.
+WATT32 ?= ../../watt32
+NETOBJ = win/ztcp.o dos/netwatt.o
+ifeq ($(RELEASE),138)
+NETOBJ += win/public138.o win/netdirect.o win/netcart.o
+endif
+MAINOBJ += $(NETOBJ)
+LIBS = -L$(WATT32)/lib -lwatt -lm
+$(NETOBJ): CFLAGS += -I$(WATT32)/inc
+$(NETOBJ): win/net_platform.h
+# The binary-only IPX object exports its socket number as `socket', which
+# collides with the BSD function. Link a copy with that symbol renamed.
+OBJCOPY ?= $(patsubst %gcc,%objcopy,$(CC))
+PREOBJ := $(filter-out ${OBJDIR}/ipx.o,$(PREOBJ)) ${OBJDIR}/ipxwatt.o
+${OBJDIR}/ipxwatt.o: ${OBJDIR}/ipx.o
+	$(OBJCOPY) --redefine-sym _socket=_jonipx_socket $< $@
 endif
 
 .SUFFIXES: .c .cpp .asm

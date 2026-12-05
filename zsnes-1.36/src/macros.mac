@@ -28,6 +28,21 @@ section .text
 %define ZVERSION '1.36'
 %endif
 
+; DOS 1.37N and later reach ZLinker servers through Watt-32. Internet-only
+; frame code is assembled for Windows, SDL, and those DOS builds; on DOS it
+; also checks at run time that the TCP/IP transport is active.
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+%define DOS_INTERNET 1
+%endif
+%endif
+%ifndef __MSDOS__
+%define NET_INTERNET_CODE 1
+%elifdef DOS_INTERNET
+%define NET_INTERNET_CODE 1
+%endif
+
+
 %ifdef ELF
 %imacro newsym 1
   GLOBAL %1

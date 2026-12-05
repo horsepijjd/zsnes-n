@@ -61,6 +61,9 @@ EXTSYM fnamest,sndrot,spcRam,spcRamDP,tableA,unpackfunct,vram,wramdata
 EXTSYM zsmesg,PHnum2writesfxreg,SfxR0,PHnum2writecpureg,PHspcsave
 EXTSYM C4Ram
 EXTSYM SPC7110Enable
+%ifdef DOS_INTERNET
+EXTSYM WhichRemote
+%endif
 EXTSYM SA1Mode,PHnum2writesa1reg,SaveSA1,RestoreSA1,UpdateBanksSDD1
 EXTSYM SDD1Enable
 EXTSYM CapturePicture,PrevPicture,NoPictureSave
@@ -102,6 +105,9 @@ EXTSYM ChatNick
 EXTSYM JoyRead,ChatType2,chatstrR2,chatstrR3,chatstrR4,chatstrR5
 EXTSYM chatRTL2,chatRTL3,chatRTL4,chatRTL5
 EXTSYM NetLoadState
+%ifdef ZSNES_138N
+EXTSYM NetCheckpointCapture,NetCheckpointFile,NetCheckpointAppendSRAM
+%endif
 EXTSYM ProcessMovies
 EXTSYM C4VBlank
 EXTSYM dsp1teststuff
@@ -1527,6 +1533,10 @@ NEWSYM statesaver
 
     ; Auto increment save state slot
 
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointCapture],0
+    jne .donesaveinc
+%endif
     cmp byte[AutoIncSaveSlot],0
     je .donesaveinc
     cmp byte[firstsaveinc],1
@@ -1560,6 +1570,12 @@ NEWSYM statesaver
     call Change_Dir
 %endif
     mov edx,fnamest+1
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointCapture],0
+    je .regularname
+    mov edx,NetCheckpointFile
+.regularname
+%endif
     call Create_File
     jc near .nosavestuff
     ; Save 65816 status, etc.
@@ -1645,6 +1661,13 @@ NEWSYM statesaver
     ; Convert back SA-1 stuff
     call RestoreSA1
 .nossa1
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointCapture],0
+    je .regularpicture
+    call NetCheckpointAppendSRAM
+    jmp .nocapturepicture
+.regularpicture
+%endif
     cmp byte[cbitmode],0
     je .nocapturepicture
     cmp byte[NoPictureSave],1
@@ -3007,7 +3030,11 @@ NEWSYM cpuover
     ; Send latency value
     ;cmp byte[OSPort],3
     ;jne .nolatencysend
-%ifndef __MSDOS__ 
+%ifdef NET_INTERNET_CODE
+%ifdef DOS_INTERNET
+    cmp byte[WhichRemote],4
+    jne near .nolatencysend
+%endif
     cmp byte[BackState],1
     je .sendlatency
 %ifdef ZSNES_136N
@@ -3097,10 +3124,19 @@ NEWSYM cpuover
     ;cmp byte[OSPort],2
     ;jae .notwin32b
 %ifdef __MSDOS__
+%ifdef DOS_INTERNET
+    cmp byte[WhichRemote],4
+    je .dosnetnick
+%endif
     mov byte[esi],'L'
     mov byte[esi+1],'>'
     add esi,2
-%else
+%ifdef DOS_INTERNET
+    jmp .skipsendnick
+.dosnetnick
+%endif
+%endif
+%ifdef NET_INTERNET_CODE
     ;jmp .skipsendnick
 ;.notwin32b
     cmp dword[chatstrL+1],'/ME '
@@ -3147,7 +3183,11 @@ NEWSYM cpuover
     mov ebx,chatstrL+1
     ;cmp byte[OSPort],2
     ;jb .noaction3
-%ifndef __MSDOS__
+%ifdef NET_INTERNET_CODE
+%ifdef DOS_INTERNET
+    cmp byte[WhichRemote],4
+    jne near .noaction3
+%endif
     cmp dword[chatstrL+1],'/ME '
     jne .noaction3
     mov ebx,chatstrL+5
@@ -3202,7 +3242,11 @@ NEWSYM cpuover
     push ebx
 ;    cmp byte[OSPort],3
 ;    jne .nobackstate
-%ifndef __MSDOS__
+%ifdef NET_INTERNET_CODE
+%ifdef DOS_INTERNET
+    cmp byte[WhichRemote],4
+    jne near .nobackstate
+%endif
     cmp byte[BackState],1
     jne .nobackstate
     call BackupCVFrame
@@ -3274,7 +3318,11 @@ NEWSYM cpuover
     jne .foundchar
     ;cmp byte[OSPort],3
     ;jne .notwin32
-%ifndef __MSDOS__
+%ifdef NET_INTERNET_CODE
+%ifdef DOS_INTERNET
+    cmp byte[WhichRemote],4
+    jne near .notwin32
+%endif
     push ebx
     cmp byte[BackState],1
     jne .nobackstate2
@@ -3360,7 +3408,11 @@ NEWSYM cpuover
     ; #####################
     ;cmp byte[OSPort],3
     ;jne near .nolatencyrecv2
-%ifndef __MSDOS__
+%ifdef NET_INTERNET_CODE
+%ifdef DOS_INTERNET
+    cmp byte[WhichRemote],4
+    jne near .nolatencyrecv2
+%endif
     cmp byte[BackState],1
     je .tryagainlatency
 %ifdef ZSNES_136N
@@ -3449,7 +3501,11 @@ NEWSYM cpuover
 
 ;    cmp byte[OSPort],3
 ;    jne .notwin32d
-%ifndef __MSDOS__
+%ifdef NET_INTERNET_CODE
+%ifdef DOS_INTERNET
+    cmp byte[WhichRemote],4
+    jne near .notwin32d
+%endif
     cmp byte[BackState],1
     jne .notwin32d
     push edx
@@ -3558,6 +3614,10 @@ NEWSYM cpuover
     ;cmp byte[OSPort],2
     ;jae .notwin32e
 %ifdef __MSDOS__
+%ifdef DOS_INTERNET
+    cmp byte[WhichRemote],4
+    je .notwin32e
+%endif
     mov dl,'R'
     call NetAddChar
     mov dl,'>'

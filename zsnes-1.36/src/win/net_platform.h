@@ -5,6 +5,7 @@
 #include <time.h>
 
 #ifdef __LINUX__
+#define NET_POSIX 1
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netdb.h>
@@ -39,6 +40,54 @@ static NetMillis NetTicks(void)
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (NetMillis)now.tv_sec * 1000u + (NetMillis)(now.tv_nsec / 1000000);
+}
+#elif defined(__DJGPP__)
+/* Watt-32 supplies the BSD socket API through a DOS packet driver. Its
+   headers must precede the DJGPP system headers on the include path. */
+#include <sys/socket.h>
+#include <sys/ioctl.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <errno.h>
+#include <strings.h>
+#include <unistd.h>
+#include <tcp.h>
+#include <go32.h>
+#include <sys/farptr.h>
+
+#define NET_POSIX 1
+typedef int SOCKET;
+typedef int NetAddrLen;
+typedef unsigned int NetMillis;
+#ifndef SOCKET_ERROR
+#define SOCKET_ERROR (-1)
+#endif
+#define _stricmp strcasecmp
+#define _strnicmp strncasecmp
+#define NET_SEND_FLAG 0
+/* Watt-32 sockets are not DJGPP file descriptors for libc select(). */
+#define select select_s
+
+int NetStartup(void);
+static void NetCleanup(void) {}
+static int NetSocketError(void) { return errno; }
+static int NetConnectPending(void) { return errno == EINPROGRESS || errno == EWOULDBLOCK; }
+static int NetBlocking(SOCKET socket, int blocking)
+{
+    int nonblocking = !blocking;
+    return ioctlsocket(socket, FIONBIO, (char *)&nonblocking);
+}
+/* ZSNES reprograms PIT channel 0 but still chains the BIOS tick at
+   18.2 Hz, so the BIOS counter at 0040:006C stays accurate. */
+static NetMillis NetTicks(void)
+{
+    static unsigned long last, days;
+    unsigned long ticks = _farpeekl(_dos_ds, 0x46c);
+    if (ticks < last) days++;  /* the BIOS counter restarts at midnight */
+    last = ticks;
+    return (NetMillis)((ticks + days * 0x1800b0ul) * 3600000.0 / 65543.0);
 }
 #else
 #define WIN32_LEAN_AND_MEAN

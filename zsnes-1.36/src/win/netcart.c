@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef __LINUX__
+#ifdef NET_POSIX
 #include <limits.h>
 #include <sys/stat.h>
 #define MAX_PATH PATH_MAX
@@ -41,7 +41,11 @@ static int transferable_file(const char *name) {
 }
 
 static int absolute_path(const char *name,char *path) {
-#ifdef __LINUX__
+#ifdef __DJGPP__
+    if (strlen(name)>=MAX_PATH) return 0;
+    _fixpath(name,path);
+    return 1;
+#elif defined(__LINUX__)
     size_t length=strlen(name), prefix=0;
     if (name[0]!='/') {
         if (!getcwd(path,MAX_PATH)) return 0;
@@ -80,7 +84,7 @@ static int cartridge_path(const char *name,char *path) {
 }
 
 static int local_cartridge(const char *path) {
-#ifdef __LINUX__
+#ifdef NET_POSIX
     struct stat info;
     return !stat(path,&info) && S_ISREG(info.st_mode) && info.st_size>0;
 #else
@@ -169,9 +173,11 @@ static void request(unsigned offset) {
 void CartCaps(void) {
     unsigned char caps[2]={'C',RomTransfer==1};
     static const unsigned char played='Y';
+    static const unsigned char checkpoint='O';
     capable=1;
     last_pref=caps[1];
     CartSend(caps,sizeof(caps));
+    if (PublicConnected) CartSend(&checkpoint,1);
     if (PublicConnected && ClientPlayed) CartSend(&played,1);
 }
 void CartPoll(void) {

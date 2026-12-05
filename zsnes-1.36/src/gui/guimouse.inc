@@ -676,6 +676,30 @@ ProcessMouseButtons:
     mov byte[ModemProcess],41
     mov byte[WhichRemote],4
 .nomodem4c
+%ifdef DOS_INTERNET
+    ; APPLY restarts Watt-32 with the address settings and saves them.
+    cmp byte[GUICBHold],91
+    jne .nodosnetapply
+    pushad
+    call DOSNetApply
+    ; Keep the settings in zsnes.cfg, which lives in the start directory.
+    mov dl,[InitDrive]
+    mov ebx,InitDir
+    call Change_Dir
+    call createnewcfg
+    mov dl,[LoadDrive]
+    mov ebx,LoadDir
+    call Change_Dir
+    popad
+.nodosnetapply
+    ; SAVE WATTCP.CFG writes the addresses to Watt-32's own file.
+    cmp byte[GUICBHold],92
+    jne .nodosnetsave
+    pushad
+    call DOSNetSaveWattcp
+    popad
+.nodosnetsave
+%endif
 %ifdef PUBLIC_SELECTOR
     cmp byte[GUICBHold],80
     jne .nojoinbutton
@@ -695,6 +719,20 @@ ProcessMouseButtons:
     add esp,4
     popad
 .nodirectorybutton
+    cmp byte[GUICBHold],83
+    jne .nonickbutton
+    pushad
+    call PublicSubmitNick
+    popad
+.nonickbutton
+    cmp byte[GUICBHold],84
+    jne .nogameinfoback
+    pushad
+    push dword 0
+    call PublicGameInfoButton
+    add esp,4
+    popad
+.nogameinfoback
 %endif
     cmp byte[GUICBHold],27
     jne .noinit
@@ -961,6 +999,17 @@ GUIWinClicked:
     jle .noclose
     cmp edx,10
     jge .noclose
+%ifdef PUBLIC_SELECTOR
+    cmp ebx,8
+    jne .closewindow
+    cmp byte[CNetType],20
+    jne .closewindow
+    cmp byte[PublicGameInfo],0
+    je .closewindow
+    mov byte[PublicGameInfo],0
+    ret
+.closewindow
+%endif
     mov byte[GUIwinorder+eax],0
     mov byte[GUIwinactiv+ebx],0
     dec byte[GUIwinptr]
@@ -2511,6 +2560,13 @@ DisplayGUICheatClick:
 %%outside
 %endmacro
 PublicLobbyScrollHeld:
+    cmp byte[ClassicLobby],0
+    jne .nogameinfo
+    cmp byte[PublicGameInfo],0
+    je .nogameinfo
+    PublicScrollHeld 13,20,PublicDetailTop,PublicDetailCount,21
+    ret
+.nogameinfo
     cmp byte[PublicInLobby],1
     jne .done
     cmp byte[PublicDirectory],0
@@ -2520,6 +2576,8 @@ PublicLobbyScrollHeld:
     ret
 .roomscroll
     cmp byte[ClassicLobby],0
+    jne .done
+    cmp byte[PublicNickRequired],0
     jne .done
     PublicScrollHeld 13,5,PublicChatTop,PublicChatCount,17
     PublicScrollHeld 79,6,PublicGameTop,PublicGameCount,19
@@ -2575,6 +2633,30 @@ DisplayNetOptnsClick:
     GUITextBoxInputB 55,23,119,31,2
 
     GUIClickCButton 5,93,byte[UDPConfig]
+%ifdef DOS_INTERNET
+    ; Watt-32 address settings at the bottom of the window.
+    mov cl,[DOSNetEffective]
+    push ecx
+    GUIPButtonHole2 5,108,byte[DOSNetMode],0,byte[DOSNetEffective],0
+    GUIPButtonHole2 82,108,byte[DOSNetMode],1,byte[DOSNetEffective],1
+    GUIPButtonHole2 124,108,byte[DOSNetMode],2,byte[DOSNetEffective],2
+    pop ecx
+    ; Choosing WATTCP.CFG shows that file's addresses for editing.
+    cmp byte[DOSNetEffective],0
+    jne .nowattcpload
+    cmp cl,0
+    je .nowattcpload
+    pushad
+    call DOSNetLoadWattcp
+    popad
+.nowattcpload
+    GUITextBoxInputB 62,119,160,127,3
+    GUITextBoxInputB 62,129,160,137,4
+    GUITextBoxInputB 62,139,160,147,5
+    GUITextBoxInputB 62,149,160,157,6
+    GUIPHoldbutton 5,161,65,172,91
+    GUIPHoldbutton 71,161,171,172,92
+%endif
 .notcpip
     cmp byte[CNetType],10
     je .init
@@ -2594,6 +2676,14 @@ DisplayNetOptnsClick:
     cmp byte[CNetType],20
     jne near .nochat
 %ifdef PUBLIC_SELECTOR
+    cmp byte[ClassicLobby],0
+    jne .nogameinfo
+    cmp byte[PublicGameInfo],0
+    je .nogameinfo
+    PublicScrollClick 13,20,PublicDetailTop,PublicDetailCount,PublicDetailBar
+    GUIPHoldbutton 188,181,238,192,84
+    ret
+.nogameinfo
     cmp byte[PublicInLobby],0
     je .gamecontrols
     cmp byte[ClassicLobby],0
@@ -2611,6 +2701,12 @@ DisplayNetOptnsClick:
     GUIPHoldbutton 188,181,238,192,27
     jmp .nocontrollers
 .roomsview
+    cmp byte[PublicNickRequired],0
+    je .roomlist
+    GUIPHoldbutton 7,43,61,54,83
+    GUIPHoldbutton 142,43,212,54,27
+    ret
+.roomlist
     PublicScrollClick 13,5,PublicChatTop,PublicChatCount,PublicChatBar
     PublicScrollClick 79,6,PublicGameTop,PublicGameCount,PublicGameBar
     PublicScrollClick 130,6,PublicDetailTop,PublicDetailCount,PublicDetailBar

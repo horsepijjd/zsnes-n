@@ -36,6 +36,7 @@ fi
 zlinker=${ZLINKER_RS_DIR:-$repo/../zlinker-rs}
 directory=${ZBATTLE_II_DIR:-$repo/../ZBattle-II}
 server=${ZLINKER_SERVER:-$zlinker/target/release/zlinker-rs}
+directory_server=${ZBATTLE_II_SERVER:-$directory/target/release/zbattle-ii}
 
 for tool in python3 xdotool xwd; do
     command -v "$tool" >/dev/null || fail "Missing $tool. See linux-testing/README.md for the package command."
@@ -72,20 +73,27 @@ prepare_client "$client137" 137 "${ZSNES137_CLIENT:-}"
 prepare_client "$client138" 138 "${ZSNES138_CLIENT:-}"
 
 if ! $emulator_only; then
-    [ -f "$directory/zbattle.py" ] || fail 'Set ZBATTLE_II_DIR to the ZBattle II checkout.'
-    command -v curl >/dev/null || fail 'Install curl for the directory publication test.'
     if [ ! -x "$server" ]; then
         if $no_build || [ -n "${ZLINKER_SERVER:-}" ]; then
             fail "Missing prebuilt ZLinker server at $server."
         fi
         [ -f "$zlinker/Cargo.toml" ] || fail 'Set ZLINKER_RS_DIR to the zlinker-rs checkout.'
         command -v cargo >/dev/null || fail 'Install Cargo to build ZLinker.'
-        cargo build --manifest-path "$zlinker/Cargo.toml" --target-dir "$zlinker/target" --bin zlinker-rs --release --locked --offline
+        cargo build --manifest-path "$zlinker/Cargo.toml" --target-dir "$zlinker/target" --bin zlinker-rs --release --locked
+    fi
+    if [ ! -x "$directory_server" ]; then
+        if $no_build || [ -n "${ZBATTLE_II_SERVER:-}" ]; then
+            fail "Missing prebuilt ZBattle II directory at $directory_server."
+        fi
+        [ -f "$directory/Cargo.toml" ] || fail 'Set ZBATTLE_II_DIR to the Rust ZBattle II checkout.'
+        command -v cargo >/dev/null || fail 'Install Cargo to build ZBattle II.'
+        cargo build --manifest-path "$directory/Cargo.toml" --target-dir "$directory/target" --release --locked
     fi
 fi
 
 export ZSNES137_CLIENT="$client137" ZSNES138_CLIENT="$client138"
 export ZLINKER_RS_DIR="$zlinker" ZLINKER_SERVER="$server" ZBATTLE_II_DIR="$directory"
+export ZBATTLE_II_SERVER="$directory_server"
 export ZSNES_SCREENSHOTS="${ZSNES_SCREENSHOTS:-$here/screenshots}"
 if $no_build; then export ZSNES_TEST_NO_BUILD=1; fi
 set -- --gui

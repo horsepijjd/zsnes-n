@@ -48,6 +48,30 @@ CharStore     db 0
 NEWSYM ModemGetChar
    cmp byte[UartType],2
    je near FossilGetChar
+%ifdef DOS_INTERNET
+   ; The PIC sees the UART interrupt as an edge. A byte that arrives while the
+   ; line is already raised leaves it stuck, so also poll the line status.
+   mov eax,[modemhead]
+   cmp eax,[modemtail]
+   jne .buffered
+   push edx
+   cli
+   mov dx,[ComPort]
+   add dx,5
+   in al,dx
+   test al,1
+   jz .noready
+   sub dx,5
+   in al,dx
+   mov edx,[modemtail]
+   mov [modembuffer+edx],al
+   inc dword[modemtail]
+   and dword[modemtail],2047
+.noready
+   sti
+   pop edx
+.buffered
+%endif
    xor dh,dh
    mov eax,[modemhead]
    cmp eax,[modemtail]
@@ -126,6 +150,29 @@ NEWSYM ModemCheckDCD
    popad
    mov al,1
    ret
+
+%ifdef DOS_INTERNET
+; Null-modem cables often carry the remote DTR on DSR rather than DCD.
+; Returns al = 1 when either line is raised.
+NEWSYM ModemCheckCable
+   cmp byte[UartType],2
+   je near .fossil
+   mov dx,[ComPort]
+   add dx,6
+   in al,dx
+   test al,0A0h
+   setnz al
+   ret
+.fossil
+   pushad
+   mov ah,03h
+   mov dx,[PortNum]
+   int 14h
+   test al,0A0h
+   popad
+   setnz al
+   ret
+%endif
 
 NEWSYM ModemSendChar
    cmp byte[UartType],2
@@ -264,7 +311,14 @@ NEWSYM InitModem
    ; Initialize 16550A UART chip
    mov dx,[ComPort]
    add dx,2
+%ifdef DOS_INTERNET
+   ; Interrupt on every received byte. With the 14-byte trigger a short
+   ; reply such as OK relies on the FIFO timeout interrupt, which DOSBox-X
+   ; never raises, and netplay packets wait for the timeout on real UARTs.
+   mov al,07h
+%else
    mov al,0C7h
+%endif
    out dx,al
    nop
    nop

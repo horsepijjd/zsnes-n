@@ -18,5 +18,7 @@ zguicfgl.dat
 *.zs[0-9t]
 *.zm[0-9v]
 /screenshots/
+/build/
+/dist/
 /linux-testing/screenshots/
 /zsnes-1.37N/tests/sdl-test-input.so

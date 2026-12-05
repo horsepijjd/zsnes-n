@@ -57,10 +57,138 @@ char *ers[] =
 
 int argc;
 char **argv;
+
+#if defined(ZSNES_137N) && defined(__DJGPP__)
+#include <crt0.h>
+/* Interrupt handlers for the packet driver, UART and timers can touch any
+   heap buffer, such as a ROM received over the network. A page fault there
+   kills the DPMI client, so commit and lock all memory as it is allocated. */
+int _crt0_startup_flags = _CRT0_FLAG_LOCK_MEMORY;
+#endif
+#if defined(ZSNES_137N) && defined(__DJGPP__)
+extern unsigned char NetChatFirst, NetServer, NetNewNick, NetFilename,
+                     CmdLineTCPIPAddress, NetQuitAfter, UDPConfig,
+                     CmdLineNetPlay;
+extern void InitNetReplay(void);
+/* ROM requested over IPX or modem once the chat window opens (gui.asm). */
+char DOSNetRom[29];
+extern unsigned char DialNumber;
+
+/* IPX and modem forms, DOS only:
+     /I?xy <nickname> <path>           IPX (either side)
+     /MSxy <nickname> <path>           modem, wait for a call
+     /MCxy <nickname> <path> <number>  modem, dial <number>
+     /MDxy <nickname> <path>           null modem, controller 1
+     /MExy <nickname> <path>           null modem, controller 2
+   With x = L, <path> names a ROM that this side loads for both players. */
+static int legacy_cmdline(int count, char **args)
+{
+  const char *mode = args[1], *slash;
+  char *out;
+  int dial;
+  if (count < 4 || toupper(mode[1]) == 'T' || toupper(mode[1]) == 'U')
+    return 0;
+  if (toupper(mode[1]) != 'I' && toupper(mode[1]) != 'M')
+    return 0;
+  dial = toupper(mode[1]) == 'M' && toupper(mode[2]) == 'C';
+  if (dial && count < 5)
+    return 4;
+  NetServer = toupper(mode[1]) == 'I' ? 3 : dial ? 5 : toupper(mode[2]) == 'D' ? 6 : toupper(mode[2]) == 'E' ? 7 : 4;
+  NetQuitAfter = toupper(mode[4]) == 'Q';
+  out = (char *)&NetFilename;
+  strncpy(out, args[3], 511);
+  out[511] = 0;
+  if (toupper(mode[3]) == 'L') {
+    slash = strrchr(out, '\\');
+    if (slash) {
+      strncpy(DOSNetRom, slash + 1, sizeof(DOSNetRom) - 1);
+      out[slash - out + 1] = 0;
+    } else {
+      strncpy(DOSNetRom, out, sizeof(DOSNetRom) - 1);
+      out[0] = 0;
+    }
+  }
+  if (dial) {
+    out = (char *)&DialNumber;
+    strncpy(out, args[4], 39);
+    out[39] = 0;
+  }
+  return dial ? 5 : 4;
+}
+
+/* Same form as the Windows port: /ABCDE <nickname> <path> [<address>]
+   A = U (UDP) or T (TCP), B = S (server) or C (client),
+   C = C (chat first) or L (load game first), D = N (stay) or Q (quit). */
+static int net_cmdline(int count, char **args)
+{
+  const char *mode = args[1], *nick;
+  char *out;
+  int j = 0;
+  if (count < 4 || (mode[0] != '/' && mode[0] != '-') || strlen(mode) < 5)
+    return 0;
+  if (!strchr("TU", toupper(mode[1])) || !strchr("SC", toupper(mode[2])) ||
+      !strchr("CL", toupper(mode[3])) || !strchr("NQ", toupper(mode[4])))
+    return 0;
+  UDPConfig = toupper(mode[1]) == 'U';
+  NetServer = toupper(mode[2]) == 'S' ? 1 : 2;
+  NetChatFirst = toupper(mode[3]) == 'L';
+  NetQuitAfter = toupper(mode[4]) == 'Q';
+  out = (char *)&NetNewNick;
+  for (nick = args[2]; *nick && j < 10; nick++)
+    if (isalnum((unsigned char)*nick) || strchr("_-^=+[]", *nick))
+      out[j++] = *nick;
+  out[j] = 0;
+  out = (char *)&NetFilename;
+  strncpy(out, args[3], 511);
+  out[511] = 0;
+  if (NetServer == 2) {
+    if (count < 5) {
+      NetServer = 0;
+      return 4;
+    }
+    CmdLineNetPlay = 1;
+    out = (char *)&CmdLineTCPIPAddress;
+#ifdef ZSNES_138N
+    strncpy(out, args[4], 254);
+    out[254] = 0;
+    return 5;
+#else
+    strncpy(out, args[4], 28);
+    return 5;
+#endif
+  }
+  return 4;
+}
+#endif
+
 int main(int margc, char **margv)
 {
   argc=margc;
   argv=margv;
+#if defined(ZSNES_137N) && defined(__DJGPP__)
+  InitNetReplay();
+#ifdef ZSNES_138N
+  if (argc == 2) {
+    extern int PublicLaunch(const char *);
+    int link = PublicLaunch(argv[1]);
+    if (link < 0) {
+      printf("Invalid ZSNES netplay link.\n");
+      return 4;
+    }
+    if (link) argc = 1;
+  }
+#endif
+  {
+    /* Remaining arguments are ordinary options and the ROM name. */
+    int used = legacy_cmdline(argc, argv);
+    if (!used) used = net_cmdline(argc, argv);
+    if (used > 1) {
+      argv[used - 1] = argv[0];
+      argv += used - 1;
+      argc -= used - 1;
+    }
+  }
+#endif
   zstart();
   return(0);
 }

@@ -337,6 +337,15 @@ GUIgetcurrentinput:
 .noprocess7
     cmp dl,27
     jne .nonetwin
+%ifdef PUBLIC_SELECTOR
+    cmp byte[CNetType],20
+    jne .nogameinfo
+    cmp byte[PublicGameInfo],0
+    je .nogameinfo
+    mov byte[PublicGameInfo],0
+    ret
+.nogameinfo
+%endif
     cmp byte[CNetType],2
     je .yesnetwin
     cmp byte[CNetType],3
@@ -638,7 +647,58 @@ GUIgetcurrentinput:
 .nokey
     ret
 
+%ifdef DOS_INTERNET
+; Internet window address fields: digits and dots edit the selected field.
+; Enter moves to the next field.
+GUIDOSNetKeys:
+    movzx eax,byte[GUINetTextm2]
+    sub eax,3
+    cmp eax,3
+    ja .done
+    mov edi,[.fields+eax*4]
+    xor ebx,ebx
+.length
+    cmp byte[edi+ebx],0
+    je .gotlength
+    inc ebx
+    jmp .length
+.gotlength
+    cmp dh,13
+    jne .notenter
+    inc byte[GUINetTextm2]
+    cmp byte[GUINetTextm2],7
+    jb .done
+    mov byte[GUINetTextm2],3
+    ret
+.notenter
+    cmp dh,8
+    jne .notback
+    test ebx,ebx
+    jz .done
+    mov byte[edi+ebx-1],0
+    ret
+.notback
+    cmp dh,'.'
+    je .append
+    cmp dh,'0'
+    jb .done
+    cmp dh,'9'
+    ja .done
+.append
+    cmp ebx,15
+    jae .done
+    mov [edi+ebx],dh
+    mov byte[edi+ebx+1],0
+.done
+    ret
+.fields dd DOSNetIP,DOSNetMask,DOSNetGateway,DOSNetDNS
+%endif
+
 GUITCPIPKeys:
+%ifdef DOS_INTERNET
+    cmp byte[GUINetTextm2],3
+    jae near GUIDOSNetKeys
+%endif
 ;GUINetTextk2 db '  0.  0.  0.  0',0
 ;GUINetTextl2 db '7845',0
 ;GUINetTextm2 db 0,0,0
@@ -1352,6 +1412,11 @@ GUIGetInputLine:
     jne .legacyinput
     cmp byte[CNetType],20
     jne .legacyinput
+    cmp byte[ClassicLobby],0
+    jne .checklobby
+    cmp byte[PublicGameInfo],0
+    jne .selectorinput
+.checklobby
     cmp byte[PublicInLobby],1
     jne .legacyinput
     cmp byte[PublicDirectory],1

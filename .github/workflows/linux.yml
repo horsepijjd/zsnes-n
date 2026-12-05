@@ -13,3 +13,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-multilib nasm libsdl1.2-dev:i386 zlib1g-dev:i386 libx11-dev:i386
       - run: sh test-linux.sh --emulator-only
+      - name: Package Linux release candidate
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        run: python3 -B package-release.py linux-i386
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: zsnes-n-linux-i386
+          path: dist/*
+          if-no-files-found: error

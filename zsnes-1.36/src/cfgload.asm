@@ -16,6 +16,9 @@
 ;Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
 %include "macros.mac"
+%ifdef DOS_INTERNET
+EXTSYM DOSNetMode,DOSNetIP,DOSNetMask,DOSNetGateway,DOSNetDNS,DOSNetConfigLine
+%endif
 
 EXTSYM CMDLineStr,JoyAC,JoyBC,JoyLC,JoyRC,JoySelec,JoyStart
 EXTSYM JoyXC,JoyYC,LoadDir,LoadDrive,SRAMDrive,mode7tab
@@ -375,7 +378,48 @@ NEWSYM DOScreatenewcfg
     checkitemcfg 't', [pl12s34],.checkt
     checkitemcfg 'u', [cfgdontsave],.checku
     checkitemcfg 'v', [cfgreinittime],.checkv
+%ifdef DOS_INTERNET
+    ; Internet netplay addresses (dos/netwatt.c).
+    cmp al,'w'
+    jne .nonetmode
+    movzx ebx,byte[DOSNetMode]
+    cmp ebx,3
+    jb .knownmode
+    mov ebx,3
+.knownmode
+    mov ebx,[.netmodes+ebx*4]
+    jmp .insertstring
+.nonetmode
+    mov ebx,DOSNetIP
+    cmp al,'x'
+    je .insertstring
+    mov ebx,DOSNetMask
+    cmp al,'y'
+    je .insertstring
+    mov ebx,DOSNetGateway
+    cmp al,'z'
+    je .insertstring
+    mov ebx,DOSNetDNS
+    cmp al,'!'
+    je .insertstring
+%endif
     jmp .loop
+%ifdef DOS_INTERNET
+.insertstring
+    mov al,[ebx]
+    test al,al
+    jz near .loop
+    mov [edi],al
+    inc edi
+    inc ecx
+    inc ebx
+    jmp .insertstring
+.netmodes dd .netwattcp,.netdhcp,.netstatic,.netauto
+.netwattcp db 'WATTCP',0
+.netdhcp db 'DHCP',0
+.netstatic db 'STATIC',0
+.netauto db 'AUTO',0
+%endif
 
 .temp db 0
 .temp2 db 0
@@ -729,6 +773,19 @@ db '; Game directory.  This is the directory where the GUI starts at.',13,10
 db '; ZSNES automatically writes the current directory here upon exit.',13,10
 db '',13,10
 db 'GameDirectory = %e',13,10
+%ifdef DOS_INTERNET
+db '',13,10
+db '; Internet netplay network (Watt-32). NetMode is AUTO, WATTCP, DHCP or STATIC.',13,10
+db '; AUTO uses WATTCP.CFG if Watt-32 finds one and DHCP otherwise. DHCP and',13,10
+db '; STATIC still read WATTCP.CFG for packet driver options. STATIC uses the',13,10
+db '; addresses below. NetDNS also applies to DHCP.',13,10
+db '',13,10
+db 'NetMode = %w',13,10
+db 'NetIP = %x',13,10
+db 'NetMask = %y',13,10
+db 'NetGateway = %z',13,10
+db 'NetDNS = %!',13,10
+%endif
 .cfgfilesize equ $-.cfgfiledata
 
 NEWSYM getcfg
@@ -881,6 +938,16 @@ NEWSYM getcfg
     ret
 
 .process
+%ifdef DOS_INTERNET
+    pushad
+    push dword[.strlenb]
+    push dword .stringb
+    push dword[.strlena]
+    push dword .stringa
+    call DOSNetConfigLine
+    add esp,16
+    popad
+%endif
     mov ecx,[.strlena]
     cmp ecx,[.stra]
     jne .nostra

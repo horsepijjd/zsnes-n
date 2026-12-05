@@ -12,6 +12,8 @@ if ($OutputPath) { $OutputPath = $ExecutionContext.SessionState.Path.GetUnresolv
 $src = (Resolve-Path "$PSScriptRoot/../zsnes-1.36/src").Path
 $obj = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("zsnes137n-" + [guid]::NewGuid()))
 function Invoke-Checked($program, [string[]]$arguments) {
+    # NASM and the compilers can emit warnings to stderr and still succeed.
+    $ErrorActionPreference = 'Continue'
     & $program @arguments
     if ($LASTEXITCODE -ne 0) { throw "$program failed ($LASTEXITCODE)" }
 }

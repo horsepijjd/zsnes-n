@@ -54,12 +54,13 @@ zlinker=${ZLINKER_RS_DIR:-$root/../zlinker-rs}
 directory=${ZBATTLE_II_DIR:-$root/../ZBattle-II}
 if [ -z "${ZLINKER_RS_DIR:-}" ] && [ -d "$root/zlinker-rs" ]; then zlinker=$root/zlinker-rs; fi
 if [ -z "${ZBATTLE_II_DIR:-}" ] && [ -d "$root/zbattle-ii" ]; then directory=$root/zbattle-ii; fi
+directory_server=${ZBATTLE_II_SERVER:-$directory/target/release/zbattle-ii}
 if $gui; then
     set -- --client "$client138" --client137 "$client137" \
         --screenshots "${ZSNES_SCREENSHOTS:-$root/screenshots/linux}"
     if ! $emulator_only; then
         set -- "$@" --server "${ZLINKER_SERVER:-$zlinker/target/release/zlinker-rs}" \
-            --directory "$directory/zbattle.py"
+            --directory "$directory_server"
     fi
     if [ -n "${DISPLAY:-}" ]; then
         python3 -B "$root/zsnes-1.37N/test-linux-gui.py" "$@"
@@ -68,7 +69,7 @@ if $gui; then
     fi
     exit 0
 fi
-if [ ! -f "$zlinker/Cargo.toml" ] || [ ! -f "$directory/zbattle.py" ]; then
+if [ ! -f "$zlinker/Cargo.toml" ] || [ ! -f "$directory/Cargo.toml" ]; then
     echo 'Set ZLINKER_RS_DIR and ZBATTLE_II_DIR to the server checkouts.' >&2
     exit 2
 fi
@@ -78,11 +79,19 @@ if $no_build; then
         echo "Missing prebuilt public ZLinker server at $server" >&2
         exit 2
     fi
+    if [ ! -x "$directory_server" ]; then
+        echo "Missing prebuilt ZBattle II directory at $directory_server" >&2
+        exit 2
+    fi
 else
-    cargo test --locked --offline --manifest-path "$zlinker/Cargo.toml" --target-dir "$work/rust"
-    cargo build --release --locked --offline --manifest-path "$zlinker/Cargo.toml" --target-dir "$work/rust"
+    cargo test --locked --manifest-path "$zlinker/Cargo.toml" --target-dir "$work/rust"
+    cargo build --release --locked --manifest-path "$zlinker/Cargo.toml" --target-dir "$work/rust"
     server=$work/rust/release/zlinker-rs
+    if [ -z "${ZBATTLE_II_SERVER:-}" ]; then
+        cargo build --release --locked --manifest-path "$directory/Cargo.toml" --target-dir "$work/directory"
+        directory_server=$work/directory/release/zbattle-ii
+    fi
 fi
 python3 -B "$zlinker/test-messages.py" --server "$server"
-python3 -B "$zlinker/test-directory.py" --server "$server" --directory "$directory/zbattle.py"
-python3 -B "$directory/test-directory.py" --server "$server"
+python3 -B "$zlinker/test-directory.py" --server "$server" --directory "$directory_server"
+python3 -B "$directory/test-directory.py" --server "$server" --directory "$directory_server"

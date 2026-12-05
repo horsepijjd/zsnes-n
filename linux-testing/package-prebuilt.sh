@@ -24,15 +24,19 @@ tar -xzf "$source" -C "$work"
 bundle=$work/linux-testing
 repo=$bundle/ZSNES-N
 zlinker=$bundle/zlinker-rs
+directory=$bundle/ZBattle-II
 
 for version in 137 138; do
     sh "$repo/zsnes-1.37N/build-linux.sh" "$version"
 done
 sh "$repo/zsnes-1.37N/build-test-input.sh"
 cargo build --manifest-path "$zlinker/Cargo.toml" --target-dir "$work/rust" \
-    --bin zlinker-rs --release --locked --offline
+    --bin zlinker-rs --release --locked
 install -D -m 755 "$work/rust/release/zlinker-rs" "$zlinker/target/release/zlinker-rs"
 "$zlinker/target/release/zlinker-rs" --help
+cargo build --manifest-path "$directory/Cargo.toml" --target-dir "$work/rust" --release --locked
+install -D -m 755 "$work/rust/release/zbattle-ii" "$directory/target/release/zbattle-ii"
+"$directory/target/release/zbattle-ii" --help
 
 tar -czf "$work/bundle.tar.gz" -C "$work" linux-testing
 mv -- "$work/bundle.tar.gz" "$output"

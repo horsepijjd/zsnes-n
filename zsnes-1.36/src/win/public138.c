@@ -14,13 +14,15 @@ unsigned int PublicLinkPort;
 char ViewPending[202];
 /* Both public lobby layouts occupy the emulator's existing netplay window. */
 unsigned char PublicInLobby, PublicDirectory, PublicWaiting, PublicSwitchPending;
+unsigned char PublicNickRequired, PublicGameInfo;
 static char next_uri[360], password[65];
 static int password_focus, picking;
 extern char TCPIPAddress[];
 int PublicLaunch(const char *);
 
 static char link_join[32], entry[201], incoming[257];
-enum { WIDTH = 37, CHAT_ROWS = 5, GAME_ROWS = 6, DETAIL_ROWS = 6, HISTORY = 256, MAX_GAMES = 4096 };
+enum { WIDTH = 37, CHAT_ROWS = 5, GAME_ROWS = 6, DETAIL_ROWS = 6, INFO_ROWS = 20, HISTORY = 256, MAX_GAMES = 4096 };
+enum { NICK_REQUIRED = 1, NICK_SUBMITTED, NICK_REJECTED };
 struct GameRow {
     unsigned long id;
     char name[128], display[WIDTH + 1], summary[WIDTH + 1];
@@ -31,7 +33,7 @@ int PublicChatTop, PublicChatCount, PublicGameTop, PublicGameCount, PublicDetail
 static int table, pending_count, collecting, admitted;
 static char endpoint[288], endpoint_port[8];
 static char details[2][48][WIDTH + 1];
-static int detail_table, detail_pending, reading_details;
+static int detail_table, detail_pending, reading_details, reading_gameinfo, gameinfo_capable;
 static unsigned long detail_id;
 
 static int cursor = -1, list_focus, chat_first;
@@ -43,7 +45,7 @@ extern unsigned char PublicFrame60;
 static unsigned long clicked_id;
 static NetMillis double_click_time(void)
 {
-#ifdef __LINUX__
+#ifdef NET_POSIX
     return 500;
 #else
     return GetDoubleClickTime();
@@ -58,6 +60,8 @@ void PublicDisconnectView(void) {
     DirectReset();
     PublicDirectory = PublicWaiting = picking = password_focus = 0;
     password[0] = 0;
+    PublicNickRequired = 0;
+    PublicGameInfo = reading_gameinfo = gameinfo_capable = 0;
     PublicInLobby = admitted = collecting = PublicGameCount = PublicGameTop = list_focus = 0;
     chat_first = PublicChatTop = PublicChatCount = incoming_len = 0;
     cursor = -1;
@@ -88,8 +92,9 @@ int PeerDefaultDelay(void) {
 
 /* Dynamically resolve IPv6 APIs so the IPv4 path remains available on old Winsock. */
 SOCKET PublicConnectSocket(const char *host, unsigned port, int udp) {
-#ifdef __LINUX__
+#ifdef NET_POSIX
     struct addrinfo hints, *addresses, *a;
+#undef resolve /* Watt-32 maps its own resolve() to a namespaced symbol */
 #define resolve getaddrinfo
 #define release freeaddrinfo
 #else
@@ -108,7 +113,7 @@ SOCKET PublicConnectSocket(const char *host, unsigned port, int udp) {
         sprintf(endpoint, "[%.253s]", host);
     else
         sprintf(endpoint, "%.287s", host);
-#ifndef __LINUX__
+#ifndef NET_POSIX
     if (!resolve || !release)
         return INVALID_SOCKET;
 #endif
@@ -133,7 +138,7 @@ SOCKET PublicConnectSocket(const char *host, unsigned port, int udp) {
         sock = INVALID_SOCKET;
     }
     release(addresses);
-#ifdef __LINUX__
+#ifdef NET_POSIX
 #undef resolve
 #undef release
 #endif
@@ -145,6 +150,8 @@ void PublicLobbyTitle(char *title, int chars) {
     const char *prefix = "CONNECTED TO ";
     int available = chars - (int)strlen(prefix) - (int)strlen(endpoint_port);
     if (PublicDirectory) { strcpy(title, PublicWaiting ? "WAITING GAMES" : "SERVERS"); return; }
+    if (PublicGameInfo && !ClassicLobby) { strcpy(title, "GAME INFO"); return; }
+    if (PublicNickRequired && !ClassicLobby) { strcpy(title, "CHANGE NICKNAME"); return; }
     if ((int)strlen(endpoint) > available) {
         const char *suffix = endpoint[0] == '[' ? "...]" : "...";
         sprintf(title, "%s%.*s%s%s", prefix, available - (int)strlen(suffix), endpoint, suffix, endpoint_port);
@@ -229,8 +236,52 @@ void PublicJoinSelected(void) {
         queue_command(cmd);
     }
 }
+void PublicSubmitNick(void) {
+    if (!PublicNickRequired || PublicNickRequired == NICK_SUBMITTED || ClassicLobby ||
+        !entry[0] || ViewPending[0])
+        return;
+    sprintf(ViewPending, "/NICK %s", entry);
+    PublicNickRequired = NICK_SUBMITTED;
+}
+
+void PublicRoomCommand(char *command) {
+    if (gameinfo_capable && !PublicInLobby && !ClassicLobby && !strcmp(command, "/GAMEINFO"))
+        strcat(command, " WINDOW");
+}
+
+void PublicGameInfoButton(int button) {
+    if (!PublicGameInfo || ClassicLobby)
+        return;
+    if (button == 0)
+        PublicGameInfo = 0;
+    else
+        PublicDetailTop = clamp(PublicDetailTop + button * INFO_ROWS, PublicDetailCount - INFO_ROWS);
+}
+
 void PublicLobbyInput(int key, int ascii) {
     size_t len = strlen(entry);
+    if (PublicGameInfo) {
+        if (key == 72 || key == 80)
+            PublicDetailTop = clamp(PublicDetailTop + (key == 72 ? -1 : 1), PublicDetailCount - INFO_ROWS);
+        else if (key == 73 || key == 81)
+            PublicGameInfoButton(key == 73 ? -1 : 1);
+        else if (ascii == 13 || ascii == 27)
+            PublicGameInfoButton(0);
+        return;
+    }
+    if (PublicNickRequired && !PublicDirectory) {
+        if (PublicNickRequired == NICK_SUBMITTED)
+            return;
+        if (key == 13 || ascii == 13)
+            PublicSubmitNick();
+        else if (ascii == 8 && len)
+            entry[len - 1] = 0;
+        else if (ascii > 32 && ascii < 127 && len < 15) {
+            entry[len] = (char)ascii;
+            entry[len + 1] = 0;
+        }
+        return;
+    }
     if (PublicDirectory) {
         list_focus = 1;
         if (ascii == 9) return;
@@ -321,6 +372,11 @@ void PublicDrawLobby(int blink) {
     int i;
     size_t len = strlen(entry);
     char shown[WIDTH + 2];
+    if (PublicGameInfo) {
+        for (i = 0; i < INFO_ROWS && PublicDetailTop + i < PublicDetailCount; ++i)
+            PublicDrawText(7, 15 + 8 * i, 221, details[detail_table][PublicDetailTop + i]);
+        return;
+    }
     if (PublicDirectory) {
         PublicDrawText(7,14,163,PublicWaiting ? "GAME                   P   VER  TYPE" : "SERVER                USERS     GAMES");
         for (i=0; i<14 && PublicGameTop+i<PublicGameCount; ++i)
@@ -336,6 +392,18 @@ void PublicDrawLobby(int blink) {
             }
             PublicDrawText(7,174,217,r->summary);
         }
+        return;
+    }
+    if (PublicNickRequired) {
+        const char *message = "YOU NEED TO CHANGE YOUR NICKNAME.";
+        if (PublicNickRequired == NICK_SUBMITTED)
+            message = "CHECKING NICKNAME...";
+        else if (PublicNickRequired == NICK_REJECTED)
+            message = "NICKNAME UNAVAILABLE. TRY AGAIN.";
+        PublicDrawText(7, 16, 221, message);
+        PublicDrawText(7, 29, 221, "NEW NICK:");
+        sprintf(shown, "%s%s", entry, blink && PublicNickRequired != NICK_SUBMITTED ? "_" : "");
+        PublicDrawText(67, 29, 221, shown);
         return;
     }
     {
@@ -381,6 +449,8 @@ void PublicDrawLobby(int blink) {
 
 void PublicPollLobby(void) {
     NetMillis now = NetTicks();
+    if (ClassicLobby)
+        PublicGameInfo = 0;
     CartPoll();
     DirectPoll();
     if (PublicDirectory && cursor>=0 && !PublicDetailCount && !ViewPending[0] && now-refresh>=500) {
@@ -428,6 +498,27 @@ void PublicView(const char *s) {
         CartCheckJoin(s+12,s[10]=='1');return;
     }
     if (DirectView(s)) return;
+    if (!strcmp(s, "GICAP")) {
+        gameinfo_capable = 1;
+        return;
+    }
+    if (!PublicInLobby && !ClassicLobby && !strcmp(s, "GI")) {
+        detail_pending = 0;
+        reading_gameinfo = 1;
+        return;
+    }
+    if (reading_gameinfo && !strncmp(s, "GI:", 3)) {
+        detail_line(s + 3);
+        return;
+    }
+    if (reading_gameinfo && !strcmp(s, "GI.")) {
+        reading_gameinfo = 0;
+        PublicDetailTop = 0;
+        PublicDetailCount = detail_pending;
+        detail_table = 1 - detail_table;
+        PublicGameInfo = 1;
+        return;
+    }
     if (PublicDirectory && s[0]=='M') {
         PublicWaiting=s[1]=='1';
         cursor=-1; PublicGameTop=0; list_focus=1;
@@ -448,7 +539,18 @@ void PublicView(const char *s) {
     }
     if (!strcmp(s, "I") || !strcmp(s, "L")) {
         PublicInLobby = 1;
+        if (PublicGameInfo || reading_gameinfo)
+            PublicDetailTop = PublicDetailCount = PublicGameInfo = reading_gameinfo = 0;
         admitted = *s == 'L';
+        if (!admitted) {
+            PublicNickRequired = PublicNickRequired ? NICK_REJECTED : NICK_REQUIRED;
+            entry[0] = 0;
+            if (!ClassicLobby)
+                ViewPending[0] = 0;
+        } else if (PublicNickRequired) {
+            PublicNickRequired = 0;
+            entry[0] = 0;
+        }
         list_focus = 0;
         refresh = NetTicks() - 2000;
         if (admitted && link_join[0]) {
@@ -457,6 +559,8 @@ void PublicView(const char *s) {
         }
     } else if (!strcmp(s, "J")) {
         PublicInLobby = 0;
+        PublicGameInfo = reading_gameinfo = 0;
+        PublicNickRequired = 0;
         collecting = 0;
         last_click = 0;
         if (refresh_pending())

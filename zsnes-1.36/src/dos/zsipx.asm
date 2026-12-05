@@ -92,7 +92,13 @@ NEWSYM ipxsendchar    ; prepare packet
 NEWSYM IPXSearchval, db 0
 NEWSYM ipxlookforconnect
     cmp byte[ipxinited],0
+%ifdef DOS_INTERNET
+    ; Search only after initipx succeeds. Upstream returned in that case,
+    ; so two clients never exchanged the discovery packets.
+    jne .initialized
+%else
     je .initialized
+%endif
     ret
 .initialized
     pushad

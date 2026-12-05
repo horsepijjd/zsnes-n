@@ -2,6 +2,8 @@
 
 32-bit x86 ZSNES with enhanced netplay and cartridge support. See the [1.37N guide](zsnes-1.37N/README.md) and [1.38N guide](zsnes-1.38N/README.md) for features and build commands. [License](LICENSE) · [Upstream authors](zsnes-1.36/authors.txt)
 
+The Windows archives include separate 1.37N and 1.38N executables. Extract the version you want to a writable directory, then open its executable. ZLinker hosts ZSNES rooms, and the Rust ZBattle II directory lists ZSNES and VirtuaNES-K games. The 1.38N Windows archive also includes the optional `zsnes://` link registration script.
+
 ## Screenshots
 
 **Waiting games**
@@ -20,7 +22,7 @@
 
 Run `./linux-testing/test.sh` for the Linux or WSLg GUI suite. It uses sibling server checkouts, builds missing executables once, and saves screenshots. Use `--no-build` to require existing binaries. [Linux testing quick start](linux-testing/README.md)
 
-Use `sh test-linux.sh --gui --emulator-only` to run the prebuilt SDL clients under Linux or WSLg. With prebuilt ZLinker and a ZBattle II checkout beside ZSNES-N, `sh test-linux.sh --gui` also exercises the lobby and waiting-game browser. [Linux GUI test guide](zsnes-1.37N/LINUX-GUI.md)
+Use `sh test-linux.sh --gui --emulator-only` to run the prebuilt SDL clients under Linux or WSLg. With prebuilt ZLinker and ZBattle II beside ZSNES-N, `sh test-linux.sh --gui` also exercises the lobby and waiting-game browser. [Linux GUI test guide](zsnes-1.37N/LINUX-GUI.md)
 
 On Linux, run `sh test-linux.sh --emulator-only` for the client builds and native tests. Place the `zlinker-rs` and `ZBattle-II` checkouts beside this checkout and run `sh test-linux.sh` for the integrated server tests. Use `ZLINKER_RS_DIR` and `ZBATTLE_II_DIR` to use other paths.
 

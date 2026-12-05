@@ -212,6 +212,11 @@ NEWSYM WaitForKey       ; Wait for a key to be pressed
 NEWSYM OSExit
     jmp DosExit
 
+%ifdef DOS_INTERNET
+SECTION .bss
+DOSFileHandle resd 1
+SECTION .text
+%endif
 NEWSYM Open_File
     pushad
     mov dword[ZOpenMode],0
@@ -219,6 +224,16 @@ NEWSYM Open_File
     call ZOpenFile
     cmp eax,0FFFFFFFFh
     je .error
+%ifdef DOS_INTERNET
+    ; zip/romfile.c returns the handle and does not advance CurrentHandle.
+    mov [DOSFileHandle],eax
+    mov dword[ZFileSeekMode],0
+    mov dword[ZFileSeekPos],0
+    mov dword[ZFileSeekHandle],eax
+    call ZFileSeek
+    popad
+    mov ax,[DOSFileHandle]
+%else
     mov dword[ZFileSeekMode],0
     mov dword[ZFileSeekPos],0
     mov dword[ZFileSeekHandle],0
@@ -229,6 +244,7 @@ NEWSYM Open_File
     popad
     mov ax,[CurrentHandle]
     dec ax
+%endif
     clc
     ret
 .error
@@ -247,6 +263,16 @@ NEWSYM Open_File_Write
     call ZOpenFile
     cmp eax,0FFFFFFFFh
     je .error
+%ifdef DOS_INTERNET
+    ; zip/romfile.c returns the handle and does not advance CurrentHandle.
+    mov [DOSFileHandle],eax
+    mov dword[ZFileSeekMode],0
+    mov dword[ZFileSeekPos],0
+    mov dword[ZFileSeekHandle],eax
+    call ZFileSeek
+    popad
+    mov ax,[DOSFileHandle]
+%else
     mov dword[ZFileSeekMode],0
     mov dword[ZFileSeekPos],0
     mov dword[ZFileSeekHandle],0
@@ -257,6 +283,7 @@ NEWSYM Open_File_Write
     popad
     mov ax,[CurrentHandle]
     dec ax
+%endif
     clc
     ret
 .error
@@ -275,9 +302,15 @@ NEWSYM Create_File
     call ZOpenFile
     cmp eax,0FFFFFFFFh
     je .error
+%ifdef DOS_INTERNET
+    mov [DOSFileHandle],eax
+    popad
+    mov ax,[DOSFileHandle]
+%else
     popad
     mov ax,[CurrentHandle]
     dec ax
+%endif
     clc
     ret
 .error
@@ -703,6 +736,11 @@ NEWSYM delay
    ret
 
 NEWSYM InitPreGame   ; Executes before starting/continuing a game
+%ifdef DOS_INTERNET
+%ifdef ZSNES_138N
+    mov byte[ClientPlayed],1
+%endif
+%endif
     ; set up interrupt handler
     ; get old handler pmode mode address
     ; Process stuff such as sound init, interrupt initialization
@@ -1600,6 +1638,300 @@ NEWSYM Check60hz
 ; ****************************
 ; TCP/IP Stuff
 ; ****************************
+%ifdef DOS_INTERNET
+; Internet netplay uses the shared ztcp.c layer over Watt-32 sockets.
+; The buffers and calling sequence match the Windows and SDL ports.
+EXTSYM InitTCP,StartServerCycle,ServerCheckNewClient,acceptzuser
+EXTSYM ConnectServer,WaitForServer,SendData,SendDataUDP,GetData
+EXTSYM DeInitTCP,StopServer,Disconnect
+EXTSYM UDPDisableMode,UDPEnableMode,UDPClearVars,UDPWait1Sec
+EXTSYM WinErrorA2,WinErrorB2,WinErrorC2
+EXTSYM DOSNetTimers
+
+SECTION .data
+NEWSYM TCPIPStatus, db 0
+NEWSYM PacketSendSize, dd 0
+NEWSYM PacketRecvSize, dd 0
+NEWSYM PacketRecvPtr,  dd 0
+NEWSYM RemoteDisconnect, db 0
+%ifdef ZSNES_138N
+NEWSYM ClientPlayed, db 0
+%endif
+SECTION .bss
+NEWSYM PacketSendArray, resb 2048+256
+NEWSYM PacketRecvArray, resb 2048+256
+NEWSYM IPAddrStr, resb 256
+SECTION .text
+
+NEWSYM TCPIPStartServer
+    mov byte[RemoteDisconnect],0
+    pushad
+    mov dword[PacketSendSize],0
+    mov dword[PacketRecvSize],0
+    call InitTCP
+    or eax,eax
+    jnz .failed
+    mov byte[TCPIPStatus],1
+    xor eax,eax
+    mov ax,[TCPIPPortNum]
+    push eax
+    call StartServerCycle
+    add esp,4
+    or eax,eax
+    jnz .failed
+    mov byte[TCPIPStatus],2
+    popad
+    xor eax,eax
+    ret
+.failed
+    popad
+    mov eax,-1
+    ret
+
+NEWSYM TCPIPWaitForConnection
+    mov byte[RemoteDisconnect],0
+    pushad
+    call ServerCheckNewClient
+    mov [TCPIPTemp],eax
+    cmp eax,1
+    jne .notwaiting
+    call acceptzuser
+    or eax,eax
+    jnz .failed
+.notwaiting
+    popad
+    mov eax,[TCPIPTemp]
+    ret
+.failed
+    popad
+    mov eax,-1
+    ret
+
+NEWSYM TCPIPInitConnectToServer
+    pushad
+    mov dword[PacketSendSize],0
+    mov dword[PacketRecvSize],0
+    call InitTCP
+    or eax,eax
+    jnz .failed
+    mov byte[TCPIPStatus],1
+    ; Convert TCPIPAddress to IPAddrStr
+    mov ebx,TCPIPAddress
+    mov edx,IPAddrStr
+.notend
+    mov al,[ebx]
+    cmp al,' '
+    je .dontinclude
+    mov [edx],al
+    inc edx
+.dontinclude
+    inc ebx
+    cmp al,0
+    jne .notend
+    popad
+    xor eax,eax
+    ret
+.failed
+    popad
+    mov eax,1
+    ret
+
+NEWSYM TCPIPConnectToServer
+; int ConnectServer(char *servername, unsigned int port)
+    pushad
+    xor eax,eax
+    mov ax,[TCPIPPortNum]
+    push eax
+    mov eax,IPAddrStr
+    push eax
+    call ConnectServer
+    add esp,8
+    or eax,eax
+    jnz .noclient
+    mov byte[TCPIPStatus],3
+    popad
+    xor eax,eax
+    ret
+.noclient
+    mov [TCPIPTemp],eax
+    popad
+    mov eax,[TCPIPTemp]
+    ret
+
+NEWSYM TCPIPConnectToServerW
+    pushad
+    call WaitForServer
+    or eax,eax
+    jnz .foundclient
+    mov byte[TCPIPStatus],3
+    popad
+    xor eax,eax
+    ret
+.foundclient
+    mov [TCPIPTemp],eax
+    popad
+    mov eax,[TCPIPTemp]
+    ret
+
+NEWSYM TCPIPStoreByte
+    ; Store al into the array
+    push ebx
+    mov ebx,[PacketSendSize]
+    mov [PacketSendArray+ebx],al
+    pop ebx
+    inc dword[PacketSendSize]
+    ret
+
+NEWSYM TCPIPGetByte
+    ; dh = 0 : No bytes in buffer
+    ; dl = resulting character
+    cmp dword[PacketRecvSize],0
+    jne .bytereceived
+    mov dword[PacketRecvPtr],0
+    call TCPIPRecvPacket
+    cmp dword[PacketRecvSize],0
+    jne .bytereceived
+    xor dh,dh
+    ret
+.bytereceived
+    push eax
+    mov eax,[PacketRecvPtr]
+    mov dl,[PacketRecvArray+eax]
+    mov dh,1
+    inc dword[PacketRecvPtr]
+    mov eax,[PacketRecvPtr]
+    cmp [PacketRecvSize],eax
+    jne .notequal
+    mov dword[PacketRecvSize],0
+.notequal
+    pop eax
+    ret
+
+NEWSYM TCPIPSendPacket
+    cmp dword[PacketSendSize],0
+    je .nopacket
+    pushad
+    call DOSNetTimers
+    ; SendData(int dsize,char *dptr)
+    mov eax,PacketSendArray
+    push eax
+    mov eax,[PacketSendSize]
+    push eax
+    call SendData
+    add esp,8
+    or eax,eax
+    jnz .failed
+    popad
+.nopacket
+    ret
+.failed
+    popad
+    call TCPIPDisconnect
+    mov byte[RemoteDisconnect],1
+    ret
+
+NEWSYM TCPIPSendPacketUDP
+    cmp dword[PacketSendSize],0
+    je .nopacket
+    pushad
+    call DOSNetTimers
+    mov eax,PacketSendArray
+    push eax
+    mov eax,[PacketSendSize]
+    push eax
+    call SendDataUDP
+    add esp,8
+    or eax,eax
+    jnz .failed
+    popad
+.nopacket
+    ret
+.failed
+    popad
+    call TCPIPDisconnect
+    mov byte[RemoteDisconnect],1
+    ret
+
+NEWSYM TCPIPRecvPacket
+    pushad
+    call DOSNetTimers
+    ; int GetData(int dsize,char *dptr)
+    mov eax,PacketRecvArray
+    push eax
+    mov eax,2048
+    push eax
+    call GetData
+    add esp,8
+    cmp eax,-1
+    je .failed
+    mov [PacketRecvSize],eax
+    popad
+    ret
+.failed
+    popad
+    call TCPIPDisconnect
+    mov byte[RemoteDisconnect],1
+    ret
+
+NEWSYM TCPIPDisconnect
+    cmp byte[TCPIPStatus],2
+    jne .notserver
+    call StopServer
+.notserver
+    cmp byte[TCPIPStatus],3
+    jne .notclient
+    call Disconnect
+.notclient
+    call DeInitTCP
+    mov byte[TCPIPStatus],0
+    ret
+
+NEWSYM TCPIPPreparePacket
+    mov dword[PacketSendSize],0
+    ret
+
+NEWSYM ClearUDPStuff
+    pushad
+    call UDPClearVars
+    popad
+    ret
+
+NEWSYM Wait1SecWin
+    pushad
+    call UDPWait1Sec
+    popad
+    ret
+
+NEWSYM EnableSUDPPacket
+    pushad
+    call UDPEnableMode
+    popad
+    ret
+
+NEWSYM DisableSUDPPacket
+    pushad
+    call UDPDisableMode
+    popad
+    ret
+
+NEWSYM WinErrorA
+    call WinErrorA2
+    ret
+NEWSYM WinErrorB
+    call WinErrorB2
+    ret
+NEWSYM WinErrorC
+    call WinErrorC2
+    ret
+
+; No web browser under DOS
+NEWSYM GotoHomepage
+    ret
+
+SECTION .bss
+TCPIPTemp resd 1
+SECTION .text
+%else
 
 ; TCPIPPortNum
 ;NEWSYM TCPIPStatus, db 0
@@ -1815,6 +2147,8 @@ NEWSYM WinErrorA
 NEWSYM WinErrorB
 NEWSYM GotoHomepage
     ret
+
+%endif
 
 NEWSYM GetTimeInSeconds
     push es

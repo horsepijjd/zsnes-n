@@ -1,0 +1,39 @@
+name: Windows build
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NASM
+        run: choco install nasm --yes --no-progress
+      - name: Build the x86 executables
+        shell: powershell
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $compiler = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Auxiliary\Build\vcvarsall.bat' | Select-Object -First 1
+          if (!$compiler) { throw 'Visual C++ build tools are missing' }
+          $assembler = Get-Command nasm.exe -ErrorAction SilentlyContinue
+          $nasm = if ($assembler) { $assembler.Source } else { "$env:ProgramFiles\NASM\nasm.exe" }
+          if (!(Test-Path -LiteralPath $nasm)) { throw 'NASM executable is missing' }
+          New-Item -ItemType Directory -Path build/windows/modern -Force | Out-Null
+          $batch = Join-Path $env:RUNNER_TEMP 'build-zsnes-n.cmd'
+          @"
+          @echo off
+          call "$compiler" x86 || exit /b 1
+          powershell -NoProfile -File zsnes-1.37N\build.ps1 -Assembler "$nasm" -Release 137 -OutputPath build\windows\modern\zsnes137n.exe || exit /b 1
+          powershell -NoProfile -File zsnes-1.37N\build.ps1 -Assembler "$nasm" -Release 138 -OutputPath build\windows\modern\zsnes138n.exe || exit /b 1
+          "@ | Set-Content -Encoding ascii $batch
+          & cmd.exe /d /c $batch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Package Windows release candidate
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        run: python -B package-release.py windows-x86
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: zsnes-n-windows-x86
+          path: dist/*
+          if-no-files-found: error

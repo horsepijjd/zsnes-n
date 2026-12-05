@@ -1,0 +1,28 @@
+{
+  "name": "zsnes-n",
+  "version": "1.38N",
+  "docs": {
+    "README.md": "README.md",
+    "RELEASE-NOTES.md": "RELEASE-NOTES.md",
+    "LICENSE": "LICENSE",
+    "authors.txt": "zsnes-1.36/authors.txt",
+    "zsnes-1.37N/README.md": "zsnes-1.37N/README.md",
+    "zsnes-1.38N/README.md": "zsnes-1.38N/README.md"
+  },
+  "targets": {
+    "windows-x86": {
+      "zsnes-1.37N/zsnes137n.exe": "build/windows/modern/zsnes137n.exe",
+      "zsnes-1.38N/zsnes138n.exe": "build/windows/modern/zsnes138n.exe",
+      "zsnes-1.38N/register-links.ps1": "zsnes-1.38N/register-links.ps1"
+    },
+    "windows-x86-vc6": {
+      "zsnes-1.37N/zsnes137n.exe": "build/windows/vc6/zsnes137n.exe",
+      "zsnes-1.38N/zsnes138n.exe": "build/windows/vc6/zsnes138n.exe",
+      "zsnes-1.38N/register-links.ps1": "zsnes-1.38N/register-links.ps1"
+    },
+    "linux-i386": {
+      "zsnes-1.37N/zsnes137n-linux": "zsnes-1.37N/zsnes137n-linux",
+      "zsnes-1.38N/zsnes138n-linux": "zsnes-1.38N/zsnes138n-linux"
+    }
+  }
+}

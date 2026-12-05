@@ -68,11 +68,15 @@
 %define PUBLIC_SELECTOR 1
 %elifdef __LINUX__
 %define PUBLIC_SELECTOR 1
+%elifdef __MSDOS__
+%define PUBLIC_SELECTOR 1
 %endif
 %endif
 %ifdef PUBLIC_SELECTOR
 EXTSYM CartProgress,CartSending
 EXTSYM PublicInLobby,PublicDrawLobby,PublicLobbyClick,PublicLobbyInput,PublicPollLobby
+EXTSYM PublicNickRequired,PublicSubmitNick
+EXTSYM PublicGameInfo,PublicGameInfoButton,PublicRoomCommand
 EXTSYM PublicChatTop,PublicChatCount,PublicGameTop,PublicGameCount,PublicDetailTop,PublicDetailCount
 EXTSYM DirectObserve
 EXTSYM PublicLobbyTitle,PublicJoinSelected,PublicDirectory,PublicWaiting,PublicDirectoryButton,PublicSwitchPending,PublicApplySwitch
@@ -101,6 +105,9 @@ EXTSYM InitDrive,InitDir,createnewcfg,Makemode7Table,SnowOn,MovieBuffSize
 EXTSYM MovieBuffFrame,vidbufferofsb,ZipSupport,wramdata,bgfixer,cfgnewgfx
 EXTSYM cfgdontsave,videotroub,Open_File,Read_File,Close_File,Write_File,Create_File
 EXTSYM File_Seek,File_Seek_End,Open_File_Write,Get_Date,Check_Key,Get_Key
+%ifdef ZSNES_138N
+EXTSYM Delete_File
+%endif
 EXTSYM Change_Drive,Change_Single_Dir,Change_Dir,Get_Dir,Get_First_Entry
 EXTSYM Get_Next_Entry,Set_DTA_Address,timer2upd,curexecstate,TripBufAvail
 EXTSYM nmiprevaddrl,nmiprevaddrh,nmirept,nmiprevline,nmistatus,spcnumread
@@ -176,6 +183,11 @@ EXTSYM initipx
 EXTSYM selc0040
 EXTSYM ModemCheckRing
 EXTSYM ModemCheckDCD
+%ifdef DOS_INTERNET
+EXTSYM ModemCheckCable
+; Watt-32 address settings in the Internet window (dos/netwatt.c).
+EXTSYM DOSNetMode,DOSNetEffective,DOSNetIP,DOSNetMask,DOSNetGateway,DOSNetDNS,DOSNetApply,DOSNetSaveWattcp,DOSNetLoadWattcp
+%endif
 EXTSYM PreparePacketIPX,TCPIPPreparePacket
 EXTSYM SendPacketIPX,TCPIPSendPacket,TCPIPSendPacketUDP
 EXTSYM TCPIPDisconnect,TCPIPStatus
@@ -255,7 +267,11 @@ MenuDat1 db 12,3,1,1,1,1,1,1,1,1,1,0,1,2,0
 MenuDat2 db 8, 3,1,1,0,1,1,1,0,2,0,0
 MenuDat3 db 10, 3,1,1,1,1,0,1,0,1,1,2,0
 MenuDat4 db 2, 3,1,2,0
+%ifdef DOS_INTERNET
+MenuDat5 db 2, 3,1,2,0
+%else
 MenuDat5 db 1, 3,2,0
+%endif
 MenuDat6 db 6, 3,1,1,1,1,0,2,0
 
 GUIPrevMenuData
@@ -299,6 +315,9 @@ GUICheatMenuData
         db 1,'BROWSE      ',0
         db 1,'SEARCH      ',0
 GUINetPlayMenuData
+%ifdef DOS_INTERNET
+        db 1,'INTERNET    ',0
+%endif
         db 1,'MODEM       ',0
         db 1,'IPX         ',0
 GUIMiscMenuData
@@ -646,7 +665,12 @@ NEWSYM CmdLineTCPIPAddress, times 29 db 0
 GUIwinorder times    18 db 0
 GUIwinpos   times    18 db 0
 GUIwinactiv times    18 db 0
+%ifdef DOS_INTERNET
+NEWSYM DialNumber, times 40 db 0
+NullModemPad db 0               ; controller chosen by /MD (1) or /ME (2)
+%else
 DialNumber  times    40 db 0
+%endif
 ViewBuffer  times 50*32 db 0
 NEWSYM ModemInitStat, db 0
 ModemProcess db 0       ; Shows current dial/answer process
@@ -744,7 +768,11 @@ NEWSYM GUIcurrentdir, times 131 db 0
 numdrives dd 26
 curgsval db 0
 SubPalTable times 256 db 1      ; Corresponding Gray Scale Color
+%ifdef DOS_INTERNET
+NEWSYM WhichRemote, dd 0         ; Modem = 1, IPX = 2, TCP/IP = 4
+%else
 WhichRemote dd 0                ; Modem = 1, IPX = 2, TCP/IP = 4
+%endif
 Connected   dd 0
 IDCheckPos  dd 0
 
@@ -1883,6 +1911,41 @@ NEWSYM StartGUI
 .nofilenamenet
     cmp byte[NetServer],0
     je .noserverclient
+%ifdef DOS_INTERNET
+    ; NetServer 3 = IPX, 4 = modem answer, 5 = modem dial, 6 and 7 = null
+    ; modem on pad 1 or 2 (DOS command line).
+    cmp byte[NetServer],3
+    jb .internetlaunch
+    mov al,[NetServer]
+    mov byte[NetServer],0
+    mov byte[GUIcmenupos],0
+    mov byte[GUIcrowpos],0
+    cmp al,3
+    jne .modemlaunch
+    mov byte[WhichRemote],2
+    mov byte[ModemProcess],30
+    mov byte[CNetType],15
+    call loadnetopen
+    jmp .noserverclient
+.modemlaunch
+    mov byte[CNetType],10
+    cmp al,4
+    je .modemready
+    mov byte[CNetType],12
+    cmp al,6
+    jb .dialready
+    sub al,5
+    mov [NullModemPad],al
+    jmp .modemready
+.dialready
+    mov byte[CNetType],11
+.modemready
+    ; ProcessModem initializes the UART once the GUI owns the interrupts.
+    mov byte[ModemProcess],0
+    call loadnetopen
+    jmp .noserverclient
+.internetlaunch
+%endif
     mov byte[CNetType],15
     mov byte[ModemProcess],40
     cmp byte[NetServer],2
@@ -2178,6 +2241,21 @@ NEWSYM StartGUI
     call transfersram
     mov byte[NetChatFirst],0
 .noloadbeforechat
+%ifdef DOS_INTERNET
+    ; A DOS IPX or modem command line can name a ROM. Request it through
+    ; the normal netplay load once the peers reach the chat window.
+    EXTSYM DOSNetRom
+    cmp byte[CNetType],20
+    jne .nodosnetrom
+    cmp byte[DOSNetRom],0
+    je .nodosnetrom
+    cmp byte[RemoteCommand],1
+    jne .nodosnetrom
+    mov eax,DOSNetRom
+    call GUIloadfilename
+    mov byte[DOSNetRom],0
+.nodosnetrom
+%endif
 
     cmp byte[GUIcmenupos],0
     jne .nomenuout2
@@ -2294,6 +2372,16 @@ NEWSYM StartGUI
     call ProcessModem
     cmp byte[Connected],1
     je near .nomodem
+%ifdef DOS_INTERNET
+    ; In manual mode a live cable means the bytes come from the other
+    ; emulator. Leave them queued for the ID exchange.
+    cmp byte[CNetType],12
+    jne .terminalchar
+    call ModemCheckCable
+    cmp al,1
+    je near .nomodem
+.terminalchar
+%endif
     call ModemGetChar
     cmp dh,0
     je .nomodem
@@ -2607,6 +2695,15 @@ NEWSYM StartGUI
     call RemoteGetChar
     cmp dh,0
     je .nocharb5
+%ifdef ZSNES_138N
+    cmp dl,59
+    jne .nocheckpoint
+    call NetCheckpointReceive
+    cmp byte[RemoteDisconnect],0
+    jne near .wrongcs
+    jmp .nocharb5
+.nocheckpoint
+%endif
     cmp dl,229
     jne .nocharb5
 .nostat20b
@@ -3289,18 +3386,18 @@ MoviePlay:
     mov dx,[Totalbyteloaded]
     call File_Seek
     mov edx,RecData
-    mov ecx,16
+    mov ecx,RecDataSize
     call Read_File
-    cmp byte[RecData+2],1
+    cmp byte[MovieTimingPresent],1
     jne .noextra
-    mov eax,[RecData+3]
+    mov eax,[MovieTimer2]
     mov [timer2upd],eax
-    mov eax,[RecData+7]
+    mov eax,[MovieExecState]
     mov [curexecstate],eax
 %ifdef ZSNES_137N
-    cmp dword[RecData+11],'1.37'
+    cmp dword[MovieMultiTapTag],MovieMultiTapTagValue
     jne .oldmovie
-    mov al,[RecData+15]
+    mov al,[MovieMultiTap]
     and al,1
     mov [MultiTap],al
 .oldmovie
@@ -3313,7 +3410,7 @@ MoviePlay:
     mov byte[spcnumread],0
     mov byte[NextLineCache],0
 .noextra
-    mov al,[RecData]
+    mov al,[MovieSound]
     cmp al,[soundon]
     jne near .soundisoff
     cmp dword[ramsize],0
@@ -3595,6 +3692,28 @@ GUITryMenuItem:
     jae .nomod
     mov byte[CNetType],0
 .nomod
+%ifdef DOS_INTERNET
+    ; Rows are INTERNET, MODEM, IPX.
+    GUICheckMenuItem 8, 0
+    GUICheckMenuItem 8, 1
+    GUICheckMenuItem 8, 2
+    cmp byte[CNetType],10
+    jae near .nonet
+    cmp byte[GUIcrowpos],0
+    jne .nodosinternet
+    mov byte[CNetType],4
+    call GetHostName
+    jmp .nonet
+.nodosinternet
+    cmp byte[GUIcrowpos],2
+    jne .noipx
+    mov byte[CNetType],7
+.noipx
+    cmp byte[GUIcrowpos],1
+    jne near .nonet
+    mov byte[CNetType],1
+    jmp .nonet
+%else
     GUICheckMenuItem 8, 0
     GUICheckMenuItem 8, 1
     cmp byte[CNetType],10
@@ -3607,6 +3726,7 @@ GUITryMenuItem:
     jne near .nonet
     mov byte[CNetType],1
     jmp .nonet
+%endif
 %endif
 ;.win32
     GUICheckMenuItem 8, 0
@@ -4116,7 +4236,11 @@ DisplayMenu:
 ;    cmp byte[GOSPort],3
 ;    je near .menu5b
 %ifdef __MSDOS__
+%ifdef DOS_INTERNET
+    GUIDrawMenuM 140,16,10,3,GUINetPlayMenuData,142,145,22,49,48 ;19+3*10
+%else
     GUIDrawMenuM 140,16,10,2,GUINetPlayMenuData,142,145,22,39,48 ;19+2*10
+%endif
     mov dword[GUICYLocPtr],MenuDat5
     jmp .nomenu5
 %endif

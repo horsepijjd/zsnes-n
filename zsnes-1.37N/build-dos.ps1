@@ -4,7 +4,12 @@ param(
     [string]$Make = 'make',
     [string]$Assembler = 'nasm',
     [ValidateSet('137','138')][string]$Release = '137',
-    [string]$OutputPath
+    [string]$OutputPath,
+    [string]$Watt32 = "$PSScriptRoot/../watt32",
+    # Stubs that carry their own DPMI host. Each found stub adds a variant
+    # named zs<release>cw.exe (CWSDPMI) or zs<release>pm.exe (PMODE/DJ).
+    [string]$CwsdStub = "$PSScriptRoot/../DOS_TESTING_STUFF/cwsdpmi/bin/CWSDSTUB.EXE",
+    [string]$PmodStub = "$PSScriptRoot/../DOS_TESTING_STUFF/pmodedj/BIN/PMODSTUB.EXE"
 )
 $ErrorActionPreference = 'Stop'
 if ($OutputPath) { $OutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath) }
@@ -13,6 +18,11 @@ $asmExe = (Get-Command $Assembler -CommandType Application).Source
 $prefix = 'i586-pc-msdosdjgpp'
 $compiler = Join-Path $Djgpp "bin/$prefix-gcc.exe"
 if (!(Test-Path -LiteralPath $compiler)) { throw "Missing DJGPP compiler at $compiler" }
+# Internet netplay links Watt-32. Build the library on first use.
+$wattRoot = (Resolve-Path -LiteralPath $Watt32).Path
+if (!(Test-Path -LiteralPath (Join-Path $wattRoot 'lib/libwatt.a'))) {
+    & "$PSScriptRoot/build-watt32.ps1" -Djgpp $Djgpp -Make $makeExe -Watt32 $wattRoot | Out-Null
+}
 $src = (Resolve-Path "$PSScriptRoot/../zsnes-1.36/src").Path
 $burn = (Resolve-Path "$PSScriptRoot/../zsnes_1_51/src/effects/burn.c").Path
 $build = New-Item -Type Directory (Join-Path $env:TEMP ('zsnes-dos-' + [guid]::NewGuid()))
@@ -31,7 +41,7 @@ try {
     $env:Path = "$(Split-Path $asmExe);$Djgpp/bin;$env:DJDIR/bin;$oldPath"
     # Windows PowerShell treats redirected compiler warnings as error records.
     $ErrorActionPreference = 'Continue'
-    & $makeExe -j4 -f makefile.dos "RELEASE=$Release" "CC=$prefix-gcc" "ASM=$(Split-Path $asmExe -Leaf)" BURN_SOURCE=burn137.c
+    & $makeExe -j4 -f makefile.dos "RELEASE=$Release" "CC=$prefix-gcc" "ASM=$(Split-Path $asmExe -Leaf)" BURN_SOURCE=burn137.c "WATT32=$($wattRoot.Replace('\','/'))"
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($code) { throw "DOS build failed ($code)" }
@@ -39,6 +49,21 @@ try {
     if ($LASTEXITCODE) { throw 'Could not inspect the linked DOS executable' }
     if (!$OutputPath) { $OutputPath = "$PSScriptRoot/../zsnes-1.$($Release.Substring(1))N/zs${Release}dos.exe" }
     Copy-Item -LiteralPath zsnes.exe -Destination $OutputPath -Force
+    # Bind the COFF image to each stub so no separate DPMI host is needed.
+    & (Join-Path $Djgpp "$prefix/bin/exe2coff.exe") zsnes.exe
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath zsnes)) { throw 'exe2coff failed' }
+    $coff = [IO.File]::ReadAllBytes((Resolve-Path zsnes).Path)
+    foreach ($variant in @(@{Stub=$CwsdStub; Suffix='cw'}, @{Stub=$PmodStub; Suffix='pm'})) {
+        if (!$variant.Stub -or !(Test-Path -LiteralPath $variant.Stub)) {
+            Write-Warning "Skipping the $($variant.Suffix) variant: stub not found at $($variant.Stub)"
+            continue
+        }
+        $stub = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $variant.Stub).Path)
+        $target = Join-Path (Split-Path $OutputPath -Parent) "zs$Release$($variant.Suffix).exe"
+        $out = [IO.File]::Create($target)
+        try { $out.Write($stub,0,$stub.Length); $out.Write($coff,0,$coff.Length) } finally { $out.Dispose() }
+        Get-Item -LiteralPath $target
+    }
 } finally {
     Pop-Location
     $env:Path = $oldPath

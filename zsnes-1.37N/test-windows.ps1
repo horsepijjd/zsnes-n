@@ -20,6 +20,9 @@ $manifest = Join-Path $zlinker 'Cargo.toml'
 $buildDir = Join-Path $zlinker 'target/windows-regression'
 $privateServer = Join-Path $buildDir 'release/zlinker-private.exe'
 $publicServer = Join-Path $buildDir 'release/zlinker-rs.exe'
+$directoryManifest = Join-Path $directory 'Cargo.toml'
+$directoryBuild = Join-Path $directory 'target/windows-regression'
+$directoryServer = Join-Path $directoryBuild 'release/zbattle-ii.exe'
 $pythonPath = (Get-Command $Python -CommandType Application).Source
 $consoleScreenshots = @{}
 $selectorScreenshots = $directoryScreenshots = @()
@@ -34,8 +37,11 @@ function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Program $($Arguments -join ' ') exited with $LASTEXITCODE" }
 }
 
-Invoke-Checked cargo @('test','--manifest-path',$manifest,'--target-dir',$buildDir,'--locked','--offline')
-Invoke-Checked cargo @('build','--manifest-path',$manifest,'--target-dir',$buildDir,'--locked','--offline','--release')
+Invoke-Checked cargo @('test','--manifest-path',$manifest,'--target-dir',$buildDir,'--locked')
+Invoke-Checked cargo @('build','--manifest-path',$manifest,'--target-dir',$buildDir,'--locked','--release')
+if ($Release -ne '137') {
+    Invoke-Checked cargo @('build','--manifest-path',$directoryManifest,'--target-dir',$directoryBuild,'--locked','--release')
+}
 & "$PSScriptRoot/test-native.ps1" -Python $pythonPath
 
 $versions = if ($Release -eq 'Both') { '137','138' } else { $Release }
@@ -72,11 +78,11 @@ foreach ($version in $versions) {
         & "$legacy/test-three-player.ps1" -ClientExe $client -Players 3 -Transport Mixed -Cartridge SuperFX -DisableRollback -Latency 8 -SramSource None -Port ($Port+4) -ServerExe $privateServer
     } else {
         & "$zlinker/test-gui.ps1" -Version 138 -PublicRooms -Port ($Port+2) -ServerExe $publicServer @consoleScreenshots
-        Invoke-Checked $pythonPath @('-B',"$zlinker/test-directory.py",'--server',$publicServer,'--directory',"$directory/zbattle.py")
+        Invoke-Checked $pythonPath @('-B',"$zlinker/test-directory.py",'--server',$publicServer,'--directory',$directoryServer)
         Invoke-Checked $pythonPath @('-B',"$zlinker/test-messages.py",'--server',$publicServer)
         Invoke-Checked $pythonPath @('-B',"$zlinker/test-public.py",'--server',$publicServer,'--client',$client)
         Invoke-Checked $pythonPath (@('-B',"$zlinker/test-selector.py",$client,'--server',$publicServer) + $selectorScreenshots)
-        Invoke-Checked $pythonPath (@('-B',"$directory/test-windows.py",$client,'--server',$publicServer) + $directoryScreenshots)
+        Invoke-Checked $pythonPath (@('-B',"$directory/test-windows.py",$client,'--server',$publicServer,'--directory',$directoryServer) + $directoryScreenshots)
         & "$legacy/test-three-player.ps1" -ClientExe $client -PublicRooms -Players 1 -ChatMode -Port ($Port+3) -ServerExe $publicServer
         & "$legacy/test-three-player.ps1" -ClientExe $client -PublicRooms -Players 3 -Transport Mixed -TransferRom -ZipRom -CheckVideo -Port ($Port+4) -ServerExe $publicServer
         & "$legacy/test-three-player.ps1" -ClientExe $client -PublicRooms -IndividualDelay -Players 5 -Transport Mixed -ImpairUdp -Cartridge SA1 -SramSource P2 -Macro -ZipRom -RecordMovie -CheckVideo -Port ($Port+5) -ServerExe $publicServer

@@ -3646,6 +3646,11 @@ DisplayNetOptns:
     mov dword[GUINetDisp],'CHAT'
     mov dword[GUINetDisp+4],0
 %ifdef PUBLIC_SELECTOR
+    cmp byte[ClassicLobby],0
+    jne .nogameinfo
+    cmp byte[PublicGameInfo],0
+    jne .selectorwidth
+.nogameinfo
     cmp byte[PublicInLobby],0
     je .nochat
     cmp byte[ClassicLobby],0
@@ -3664,6 +3669,11 @@ DisplayNetOptns:
     jle .widetitle
     mov dword[GUIwinposy+8*4],20
 .widetitle
+    cmp byte[PublicNickRequired],0
+    je .fulltitle
+    mov dword[GUIwinsizex+8*4],220
+    mov dword[GUIwinsizey+8*4],57
+.fulltitle
     push dword 38
     jmp .lobbytitle
 .oldlobbysize
@@ -3709,6 +3719,10 @@ DisplayNetOptns:
     mov dword[GUINetDisp],'INTE'
     mov dword[GUINetDisp+4],'RNET'
     mov byte[GUINetDisp+8],0
+%ifdef DOS_INTERNET
+    ; Room for the Watt-32 address settings below the connection controls.
+    mov dword[GUIwinsizey+8*4],176
+%endif
     cmp byte[NetPlayNoMore],1
     jne .notcpip
     mov dword[GUIwinsizex+8*4],201
@@ -3831,6 +3845,81 @@ DisplayNetOptns:
     DrawGUIWinBox %1,122,30,121,40,dl
 %endmacro
 
+%ifdef DOS_INTERNET
+; Watt-32 address settings. The values live in dos/netwatt.c.
+%macro DOSNetField 3 ; field number, y, string
+    DrawGUIWinBox 8,62,(%2-2),160,(%2+6),167
+    GUIOuttextwin2 8,65,%2,%3
+    cmp byte[GUINetTextm2],%1
+    jne %%nocursor
+    mov esi,%3
+    xor eax,eax
+%%len
+    cmp byte[esi+eax],0
+    je %%gotlen
+    inc eax
+    jmp %%len
+%%gotlen
+    mov ebx,6
+    mul ebx
+    add eax,65
+    GUIOuttextwin2 8,eax,%2,GUINetTextn2
+%%nocursor
+%endmacro
+; Watt-32 address settings at the bottom of the Internet window. The values
+; live in dos/netwatt.c. Fields 3-6 of GUINetTextm2 select an address box.
+DrawDOSNetSettings:
+    mov byte[GUItextcolor],217
+    cmp byte[GUIWincoladd],0
+    je .zero
+    mov byte[GUItextcolor],211
+.zero
+    sub byte[GUItextcolor],15
+%assign pass 1
+%rep 2
+%if pass == 1
+%define sh 1
+%else
+%define sh 0
+%endif
+    GUIOuttextwin2 8,16+sh,110+sh,DOSNetText1
+    GUIOuttextwin2 8,93+sh,110+sh,DOSNetText2
+    GUIOuttextwin2 8,135+sh,110+sh,DOSNetText3
+    GUIOuttextwin2 8,5+sh,121+sh,DOSNetText4
+    GUIOuttextwin2 8,5+sh,131+sh,DOSNetText5
+    GUIOuttextwin2 8,5+sh,141+sh,DOSNetText6
+    GUIOuttextwin2 8,5+sh,151+sh,DOSNetText7
+%if pass == 1
+    add byte[GUItextcolor],15
+%endif
+%assign pass pass+1
+%endrep
+    GUIDisplayButtonHole 8,5,108,byte[DOSNetEffective],0
+    GUIDisplayButtonHole 8,82,108,byte[DOSNetEffective],1
+    GUIDisplayButtonHole 8,124,108,byte[DOSNetEffective],2
+    DrawGUIButton 8,5,161,65,172,DOSNetApplyText,91,0,0
+    DrawGUIButton 8,71,161,171,172,DOSNetSaveText,92,0,0
+    mov byte[GUItextcolor],221
+    cmp byte[GUIWincoladd],0
+    je .zero2
+    mov byte[GUItextcolor],222
+.zero2
+    DOSNetField 3,121,DOSNetIP
+    DOSNetField 4,131,DOSNetMask
+    DOSNetField 5,141,DOSNetGateway
+    DOSNetField 6,151,DOSNetDNS
+    ret
+DOSNetApplyText db 'APPLY',0
+DOSNetSaveText db 'SAVE WATTCP.CFG',0
+DOSNetText1 db 'WATTCP.CFG',0
+DOSNetText2 db 'DHCP',0
+DOSNetText3 db 'STATIC',0
+DOSNetText4 db 'IP',0
+DOSNetText5 db 'NETMASK',0
+DOSNetText6 db 'GATEWAY',0
+DOSNetText7 db 'DNS',0
+%endif
+
 DisplayNetTCPIPState:
     DrawGUIButton 8,73,48,127,59,GUITCPStateText3,64,0,0
     cmp byte[CNetType],22
@@ -3938,17 +4027,42 @@ DisplayNetOptnsTCPIP:
     ret
 .tcpip
 %ifdef ZSNES_138N
+%ifdef DOS_INTERNET
+    ; The address settings use the space below. Show a server's reason in
+    ; place of the local address line instead.
+    cmp byte[PublicReason],0
+    je .noreasonshadow
+    GUIOuttextwin2 8,6,88,PublicReason
+.noreasonshadow
+%else
     GUIOuttextwin2 8,6,110,PublicReason
+%endif
 %endif
     GUIOuttextwin2 8,6,16,GUINetTextf2
     GUIOuttextwin2 8,6,26,GUINetTextf3
     GUIOuttextwin2 8,6,51,GUINetTexth2
     GUIOuttextwin2 8,6,61,GUINetTexti2
     GUIOuttextwin2 8,18,98,GUINetTextp2
+%ifdef DOS_INTERNET
+%ifdef ZSNES_138N
+    cmp byte[PublicReason],0
+    jne .nohostshadow
+%endif
+%endif
     GUIOuttextwin2 8,6,88,hostname
+%ifdef DOS_INTERNET
+.nohostshadow
+%endif
     add byte[GUItextcolor],15
 %ifdef ZSNES_138N
+%ifdef DOS_INTERNET
+    cmp byte[PublicReason],0
+    je .noreason
+    GUIOuttextwin2 8,5,87,PublicReason
+.noreason
+%else
     GUIOuttextwin2 8,5,109,PublicReason
+%endif
 %endif
     GUIOuttextwin2 8,5,15,GUINetTextf2
     GUIOuttextwin2 8,5,25,GUINetTextf3
@@ -3960,7 +4074,16 @@ DisplayNetOptnsTCPIP:
     DrawGUIWinBox 8,55,23,119,31,167
     DrawGUIWinBox 8,26,58,191,66,167
     GUIOuttextwin2 8,17,97,GUINetTextp2
+%ifdef DOS_INTERNET
+%ifdef ZSNES_138N
+    cmp byte[PublicReason],0
+    jne .nohost
+%endif
+%endif
     GUIOuttextwin2 8,5,87,hostname
+%ifdef DOS_INTERNET
+.nohost
+%endif
    
     mov byte[GUItextcolor],221
     cmp byte[GUIWincoladd],0
@@ -4000,6 +4123,10 @@ DisplayNetOptnsTCPIP:
     je near .cursor2
     cmp byte[GUINetTextm2],2
     je near .cursor3
+%ifdef DOS_INTERNET
+    cmp byte[GUINetTextm2],3
+    jae near .cursor1
+%endif
     cmp eax,156
     jbe .ipcursor
     mov eax,156
@@ -4040,6 +4167,9 @@ DisplayNetOptnsTCPIP:
     mov dword[GUITemp],GUIIconDataCheckBoxC
 .nocheckm
     GUIDisplayIconWin 8,5,93,[GUITemp]
+%ifdef DOS_INTERNET
+    jmp DrawDOSNetSettings
+%endif
     ret
 
 DisplayNetOptnsInvalid:
@@ -4323,6 +4453,8 @@ MasterConnectText db 'CONNECT',0
 MasterRefreshText db 'REFRESH',0
 MasterCloseText db 'CLOSE',0
 PublicJoinText db 'JOIN',0
+PublicNickButton db 'CHANGE',0
+PublicGameInfoBack db 'BACK',0
 PublicChatBar times 3 dd 0
 PublicGameBar times 3 dd 0
 PublicDetailBar times 3 dd 0
@@ -4341,6 +4473,17 @@ NEWSYM PublicDrawText
 
 DisplayNetOptnsChatWindow:
 %ifdef PUBLIC_SELECTOR
+    cmp byte[ClassicLobby],0
+    jne .nogameinfo
+    cmp byte[PublicGameInfo],0
+    je .nogameinfo
+    mov dword[GUIEditStringcWin],0
+    mov dword[GUIEditStringcLen],0
+    DrawGUIWinBox 8,5,13,230,172,167
+    PublicDrawScrollBar 13,20,PublicDetailTop,PublicDetailCount,PublicDetailBar,21
+    DrawGUIButton 8,188,181,238,192,PublicGameInfoBack,84,0,0
+    jmp .nopublicpads
+.nogameinfo
     cmp byte[PublicInLobby],0
     je .gamecontrols
     cmp byte[ClassicLobby],0
@@ -4367,6 +4510,13 @@ DisplayNetOptnsChatWindow:
     DrawGUIButton 8,188,181,238,192,MasterCloseText,27,0,0
     jmp .nopublicpads
 .ordinarylobby
+    cmp byte[PublicNickRequired],0
+    je .roomlist
+    DrawGUIWinBox 8,64,27,165,35,167
+    DrawGUIButton 8,7,43,61,54,PublicNickButton,83,0,0
+    DrawGUIButton 8,142,43,212,54,GUINetTextU,27,0,0
+    jmp .nopublicpads
+.roomlist
     DrawGUIWinBox 8,5,13,230,53,167
     ; The scrollbars cover the final column of the history and room boxes.
     DrawGUIWinBox 8,5,57,229,65,167

@@ -383,6 +383,11 @@ ProcessModem:
     jne .nomanual
     mov byte[ModemProcess],7
     mov dword[ModemPTimer],0
+%ifdef DOS_INTERNET
+    ; Over a null-modem cable these carriage returns reach the peer, which
+    ; reads byte 13 as a netplay command. Manual mode sends nothing.
+    ret
+%endif
 .nomanual
     mov al,13
     call ModemSendChar
@@ -500,7 +505,18 @@ ProcessModem:
 .noprocess6
     cmp byte[ModemProcess],7
     jne .noprocess7
+%ifdef DOS_INTERNET
+    ; A null-modem cable (manual mode) may raise DSR instead of carrier.
+    cmp byte[CNetType],12
+    jne .checkcarrier
+    call ModemCheckCable
+    jmp .gotcarrier
+.checkcarrier
+%endif
     call ModemCheckDCD
+%ifdef DOS_INTERNET
+.gotcarrier
+%endif
     cmp al,1
     jne .nocdc7
     mov esi,.cdet
@@ -755,6 +771,21 @@ ProcessModem:
     mov byte[pl2neten],2
     mov byte[pl1neten],1
 .noans4
+%ifdef DOS_INTERNET
+    ; Null modem started from the command line names its controller.
+    cmp byte[CNetType],12
+    jne .nonullpads
+    cmp byte[NullModemPad],1
+    jne .nullpad2
+    mov byte[pl1neten],1
+    mov byte[pl2neten],2
+.nullpad2
+    cmp byte[NullModemPad],2
+    jne .nonullpads
+    mov byte[pl1neten],2
+    mov byte[pl2neten],1
+.nonullpads
+%endif
     cmp byte[CNetType],15
     jne near .nonetpl
     mov bx,[IPXInfoStr]
@@ -1081,6 +1112,8 @@ ProcessRemoteCommand:
     je near .publicback
     cmp dl,54
     je near .publicdelay
+    cmp dl,59
+    je near .publicsnapshot
 %endif
     cmp dl,8
     je near .togglebackstate
@@ -1383,6 +1416,9 @@ ProcessRemoteCommand:
 .publicping
     call PublicPong
     jmp .finish
+.publicsnapshot
+    call NetCheckpointStartCapture
+    jmp .skipcommand
 .publicback
     call ZLinkerReadByte
     and dl,1
@@ -1899,6 +1935,16 @@ ProcessRemoteCommand:
     jmp .nextletter
 .doneletter
 %ifdef ZSNES_138N
+%ifdef PUBLIC_SELECTOR
+    cmp byte[PublicConnected],1
+    jne .noroomcommand
+    pushad
+    push dword ChatString
+    call PublicRoomCommand
+    add esp,4
+    popad
+.noroomcommand
+%endif
     cmp byte[PublicConnected],1
     je .notaction              ; the server formats and returns /me
 %endif
@@ -2409,10 +2455,102 @@ NetStateQuit db 0
 NetStateBuffer times 2048 db 0
 Netfname db 'nettemp.zst',0
 
+%ifdef ZSNES_138N
+NEWSYM NetCheckpointCapture, db 0
+NEWSYM NetCheckpointFile, db 'zlnkopn.tmp',0
+NetCheckpointIncoming db 'zlnkrcv.tmp',0
+NetCheckpointRecv db 0
+
+NetCheckpointStartCapture:
+    pushad
+    call ChangetoSRAMdir
+    mov edx,NetCheckpointFile
+    call Delete_File
+    mov byte[NetCheckpointCapture],1
+    call statesaver
+    call NetLoadStuff
+    popad
+    ret
+
+NEWSYM NetCheckpointAppendSRAM
+    pushad
+    push ebx
+    call NetSRAMRegion
+    mov edx,ebx
+    pop ebx
+    test ecx,ecx
+    jz .empty
+    call Write_File
+.empty
+    popad
+    ret
+
+NetCheckpointApplySRAM:
+    pushad
+    call NetSRAMRegion
+    test ecx,ecx
+    jz .done
+    mov eax,[NetStateTotal]
+    sub eax,ecx
+    jbe .done
+    push ebx
+    push ecx
+    push eax
+    mov edx,NetCheckpointIncoming
+    call Open_File
+    mov bx,ax
+    pop edx
+    pop ecx
+    pop esi
+    jc .done
+    push ecx
+    mov ecx,edx
+    shr ecx,16
+    call File_Seek
+    pop ecx
+    mov edx,esi
+    call Read_File
+    call Close_File
+.done
+    popad
+    ret
+
+NetCheckpointReceive:
+    pushad
+    mov byte[NetCheckpointRecv],1
+    call loadstaterecvinit
+.receive
+    cmp byte[RemoteDisconnect],0
+    jne .failed
+    call loadstaterecv
+    cmp byte[NetCheckpointRecv],1
+    je .receive
+    cmp byte[NetCheckpointRecv],2
+    jne .failed
+    call PreparePacket
+    mov al,60
+    call RemoteSendChar
+    call SendPacket
+    jmp .finish
+.failed
+    mov byte[RemoteDisconnect],1
+.finish
+    mov byte[NetCheckpointRecv],0
+    popad
+    ret
+%endif
+
 NetLoadStuff:
     call loadnetopen
     mov byte[NetStateQuit],0
     mov edx,fnamest+1
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointCapture],0
+    je .openinitial
+    call ChangetoSRAMdir
+    mov edx,NetCheckpointFile
+.openinitial
+%endif
     call Open_File
     jc .nostate
     mov bx,ax
@@ -2437,10 +2575,29 @@ NetLoadStuff:
     call SendPacket
     call ChangetoSRAMdir
     mov edx,fnamest+1
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointCapture],0
+    je .openactual
+    mov edx,NetCheckpointFile
+.openactual
+%endif
     call Open_File
+    jc .nostate
     mov [NetLoadHandle],ax
     call ChangetoLOADdir
+    ret
 .nostate
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointCapture],0
+    je .notcheckpoint
+    mov byte[NetCheckpointCapture],0
+    call ChangetoLOADdir
+    call PreparePacket
+    mov al,15
+    call RemoteSendChar
+    call SendPacket
+.notcheckpoint
+%endif
     ret
 
 loadstaterecvinit:
@@ -2451,27 +2608,75 @@ loadstaterecvinit:
     call JoyRead
     popad
     call RemoteGetChar
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointRecv],0
+    je .firstlength
+    cmp byte[RemoteDisconnect],0
+    jne .badcheckpoint
+.firstlength
+%endif
     cmp dh,0
     je .noreceive
     mov [NetStateSize],dl
 .noreceive1
     call RemoteGetChar
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointRecv],0
+    je .secondlength
+    cmp byte[RemoteDisconnect],0
+    jne .badcheckpoint
+.secondlength
+%endif
     cmp dh,0
     je .noreceive1
     mov [NetStateSize+1],dl
 .noreceive2
     call RemoteGetChar
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointRecv],0
+    je .thirdlength
+    cmp byte[RemoteDisconnect],0
+    jne .badcheckpoint
+.thirdlength
+%endif
     cmp dh,0
     je .noreceive2
     mov [NetStateSize+2],dl
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointRecv],0
+    je .lengthready
+    cmp dword[NetStateSize],0
+    je .badcheckpoint
+    cmp dword[NetStateSize],1024*1024
+    ja .badcheckpoint
+.lengthready
+%endif
     call ChangetoSRAMdir
     mov edx,Netfname
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointRecv],0
+    je .create
+    mov edx,NetCheckpointIncoming
+.create
+%endif
     call Create_File
+%ifdef ZSNES_138N
+    jnc .opened
+    cmp byte[NetCheckpointRecv],0
+    jne .badcheckpoint
+.opened
+%endif
     mov edx,[NetStateSize]
     mov [NetStateTotal],edx
     mov [NetLoadHandle],ax
     call ChangetoLOADdir
     ret
+%ifdef ZSNES_138N
+.badcheckpoint
+    mov byte[NetCheckpointRecv],0
+    mov byte[RemoteDisconnect],1
+    ret
+%endif
 
 loadstatesend:
     call RemoteGetChar
@@ -2493,6 +2698,9 @@ loadstatesend:
     call ProcessModem.writestr
     mov bx,[NetLoadHandle]
     call Close_File
+%ifdef ZSNES_138N
+    mov byte[NetCheckpointCapture],0
+%endif
     cmp byte[NetLoadState],0
     je .norun
     mov byte[GUIQuit],2
@@ -2528,6 +2736,21 @@ loadstatesend:
     cmp dword[NetStateSize],0
     jne .notzero
     pushad
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointCapture],0
+    je .loadlocalstate
+    mov byte[NetCheckpointCapture],0
+    mov bx,[NetLoadHandle]
+    call Close_File
+    call ChangetoSRAMdir
+    mov edx,NetCheckpointFile
+    call Delete_File
+    call ChangetoLOADdir
+    mov byte[CNetType],20
+    popad
+    ret
+.loadlocalstate
+%endif
     call loadstate2
     mov byte[RestoreValues],0
     mov bx,[NetLoadHandle]
@@ -2568,6 +2791,9 @@ loadstaterecv:
 .norun
     mov bx,[NetLoadHandle]
     call Close_File
+%ifdef ZSNES_138N
+    mov byte[NetCheckpointRecv],0
+%endif
     ret
 .noquit
     mov ecx,[NetStateSize]
@@ -2583,6 +2809,13 @@ loadstaterecv:
     push ecx
 .notrecv
     call RemoteGetChar
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointRecv],0
+    je .checkbyte
+    cmp byte[RemoteDisconnect],0
+    jne .readfailed
+.checkbyte
+%endif
     cmp dh,0
     je .notrecv
     mov al,dl
@@ -2603,8 +2836,23 @@ loadstaterecv:
     call Close_File
     call ChangetoSRAMdir
     mov edx,Netfname
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointRecv],0
+    je .loadreceived
+    mov edx,NetCheckpointIncoming
+.loadreceived
+%endif
     mov byte[RestoreValues],0
     call loadstate3
+%ifdef ZSNES_138N
+    cmp byte[NetCheckpointRecv],0
+    je .regularload
+    call NetCheckpointApplySRAM
+    mov edx,NetCheckpointIncoming
+    call Delete_File
+    mov byte[NetCheckpointRecv],2
+.regularload
+%endif
     call ChangetoLOADdir
     cmp byte[NetLoadState],0
     je .norun2
@@ -2616,6 +2864,16 @@ loadstaterecv:
     popad
 .notzero
     ret
+%ifdef ZSNES_138N
+.readfailed
+    pop ecx
+    pop edx
+    pop ecx
+    mov bx,[NetLoadHandle]
+    call Close_File
+    mov byte[NetCheckpointRecv],0
+    ret
+%endif
 
 StateLoadedOk db 10,13,'STATE LOADED.',10,13,10,13,0
 StateLoadedFail db 10,13,'LOAD FAILED.',10,13,10,13,0

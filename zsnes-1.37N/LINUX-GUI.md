@@ -20,13 +20,13 @@ The video checks run after netplay when the suite includes both. They start each
 
 ## Include netplay
 
-With prebuilt ZLinker and the ZBattle II checkout beside ZSNES-N, run the complete GUI suite. Automatic directory publication uses `curl`.
+With prebuilt ZLinker and ZBattle II executables beside ZSNES-N, run the complete GUI suite.
 
 ```sh
 sh test-linux.sh --gui
 ```
 
-The suite verifies the public lobby, the switch to Old Netplay UI and back, room list and keyboard join over TCP, a UDP link, and both ZBattle II lists, selected-game details and handoff. It enables ROM XFER in About and checks the separate progress dialog during an in-memory transfer. Use `ZLINKER_RS_DIR`, `ZLINKER_SERVER` and `ZBATTLE_II_DIR` for other locations. Use `ZSNES137_CLIENT` and `ZSNES138_CLIENT` to use different emulator builds.
+The suite verifies the public lobby, the switch to Old Netplay UI and back, room list and keyboard join over TCP, a UDP link, and both ZBattle II lists, selected-game details and handoff. It enables ROM XFER in About and checks the separate progress dialog during an in-memory transfer. Use `ZLINKER_RS_DIR`, `ZLINKER_SERVER`, `ZBATTLE_II_DIR` and `ZBATTLE_II_SERVER` for other locations. Use `ZSNES137_CLIENT` and `ZSNES138_CLIENT` to use different emulator builds.
 
 ZLinker's operator roster confirms the handshake before the tester types the nickname into SDL. The tester then checks that the server accepted that nickname. A failure saves a screenshot with `-connection` or `-input` in its name so the two stages can be diagnosed independently.
 
@@ -36,7 +36,7 @@ To run against just a 1.38N build, or to choose the clients and features explici
 python3 -B zsnes-1.37N/test-linux-gui.py \
     --client zsnes-1.38N/zsnes138n-linux \
     --server ../zlinker-rs/target/release/zlinker-rs \
-    --directory ../ZBattle-II/zbattle.py \
+    --directory ../ZBattle-II/target/release/zbattle-ii \
     --screenshots screenshots/linux
 ```
 

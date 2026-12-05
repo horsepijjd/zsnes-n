@@ -340,7 +340,10 @@ def check_netplay(args, work, font, convert):
         if args.directory:
             directory_config = work / "directory.json"
             directory_config.write_text('{"netplay_port":0}')
-            directory = run_child(stack, [sys.executable, "-B", str(args.directory), "--port", "0",
+            command = [str(args.directory.resolve())]
+            if args.directory.suffix == ".py":
+                command[:0] = [sys.executable, "-B"]
+            directory = run_child(stack, [*command, "--port", "0",
                                           "--config", str(directory_config)], work)
             url = line(directory, "ZBattle II listening").split()[-1]
             directory_port = int(line(directory, "Netplay port").split()[-1])
@@ -406,12 +409,22 @@ def check_netplay(args, work, font, convert):
                 window.capture("directory-joined")
             print("PASS ZBattle II server and game lists, details and handoff", flush=True)
 
+        # A killed UDP client keeps its seat in room #0 until the server's ping
+        # deadline, and a load waits for every seat. Use a fresh room so the
+        # guest takes seat 1.
+        host = stack.enter_context(socket.create_connection(("127.0.0.1", port), timeout=5))
+        host.sendall(b"ID\xde138n\x01FROMHOST\0")
+        created = query(host, b"/CREATE ROM TEST", b"CREATED #")
+        while not re.search(rb"CREATED #(\d+)\D", created):
+            created += host.recv(8192)
+        room = re.search(rb"CREATED #(\d+)", created).group(1).decode()
         with ExitStack() as client:
             previous_users = roster.users()
-            window = open_window(client, args.client, work, 2, font, args.screenshots, convert, lobby + "/game/0")
+            window = open_window(client, args.client, work, 2, font, args.screenshots, convert,
+                                 lobby + "/game/" + room)
             name_public_client(window, roster, previous_users, "GUIROM")
             wait_for(lambda: in_room(window), "TCP room for ROM transfer")
-            check_rom_transfer(window, observer, work)
+            check_rom_transfer(window, host, work)
 
 
 def main():
@@ -420,7 +433,7 @@ def main():
     parser.add_argument("--client137", type=Path, help="also test a prebuilt 1.37N executable")
     parser.add_argument("--first-integer-mode", type=int, default=4, help="use 17 if built with OpenGL")
     parser.add_argument("--server", type=Path, help="prebuilt public zlinker-rs binary")
-    parser.add_argument("--directory", type=Path, help="zbattle.py from the ZBattle II checkout")
+    parser.add_argument("--directory", type=Path, help="ZBattle II directory executable")
     parser.add_argument("--screenshots", type=Path, help="save PNGs of the test windows")
     args = parser.parse_args()
     if args.directory and not args.server:

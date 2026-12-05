@@ -19,6 +19,8 @@
 
 ; Movie, Joystick setting (display) routines, SNES Reset Function
 
+MovieMultiTapTagValue equ '1.37' ; Shared by 1.37N and 1.38N
+
 MovieRecord:
     mov byte[GUICBHold],0
     mov dword[MovieCounter],0
@@ -76,21 +78,24 @@ MovieRecord:
     mov dx,0
     call File_Seek_End
     mov al,[soundon]
-    mov [RecData],al
-    mov eax,[welcome+8]
-    mov [RecData+1],eax
-    mov byte[RecData+2],1
+    mov [MovieSound],al
+    mov byte[MovieVersionByte],'.' ; Surviving byte of the 1.36 welcome+8 write
+    mov byte[MovieTimingPresent],1
     mov eax,[timer2upd]
-    mov [RecData+3],eax
+    mov [MovieTimer2],eax
     mov eax,[curexecstate]
-    mov [RecData+7],eax
+    mov [MovieExecState],eax
 %ifdef ZSNES_137N
-    mov dword[RecData+11],'1.37'
+    mov dword[MovieMultiTapTag],MovieMultiTapTagValue
     mov al,[MultiTap]
-    mov [RecData+15],al
+    mov [MovieMultiTap],al
+%else
+    ; RecData may still contain the extension from a previously played movie.
+    mov dword[MovieMultiTapTag],0
+    mov byte[MovieMultiTap],0
 %endif
     mov edx,RecData
-    mov ecx,16
+    mov ecx,RecDataSize
     call Write_File
     cmp dword[ramsize],0
     je .noram
@@ -139,7 +144,18 @@ MovieRecordWinVal db 0
 NEWSYM MovieProcessing, db 0
 NEWSYM MovieFileHand, dw 0
 NEWSYM RepeatFrame, db 0
-NEWSYM RecData, times 16 db 0
+
+; The final five bytes are reserved in stock 1.36.
+NEWSYM RecData
+MovieSound          db 0
+MovieVersionByte    db 0
+MovieTimingPresent  db 0
+MovieTimer2         dd 0
+MovieExecState      dd 0
+MovieMultiTapTag    dd 0
+MovieMultiTap       db 0
+RecDataSize equ $-RecData
+
 NEWSYM NoPictureSave, db 0
 
 SkipMovie:

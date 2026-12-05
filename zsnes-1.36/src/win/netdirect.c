@@ -50,13 +50,13 @@ static void report(char type,const char *token) {
 }
 static int socket_addr(const char *ip,unsigned port,struct sockaddr_storage *dst) {
     struct sockaddr_in *v4=(struct sockaddr_in *)dst;
-#ifndef __LINUX__
+#ifndef NET_POSIX
     typedef int (WSAAPI *Parse)(LPSTR,INT,LPWSAPROTOCOL_INFOA,LPSOCKADDR,LPINT);
 #endif
     memset(dst,0,sizeof(*dst));
     if (strchr(ip,':')) {
         struct sockaddr_in6 *v6=(struct sockaddr_in6 *)dst;
-#ifdef __LINUX__
+#ifdef NET_POSIX
         if (inet_pton(AF_INET6,ip,&v6->sin6_addr)!=1) return 0;
         v6->sin6_family=AF_INET6;
         v6->sin6_port=htons((unsigned short)port);
