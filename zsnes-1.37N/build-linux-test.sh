@@ -6,6 +6,7 @@ set -eu
 release=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 version=${1:?release}
 output=${2:?output path}
+case "$output" in /*) ;; *) output="$PWD/$output" ;; esac
 case "$version" in 137|138) ;; *) echo 'Release must be 137 or 138' >&2; exit 2 ;; esac
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
@@ -27,5 +28,5 @@ CC="$cc -m32 -std=gnu89" NASMPATH="$assembler" NFLAGS=-I./ \
 # PORT_LDFLAGS is appended to the link line. Keep the makefile's value and add the hook.
 make -j"${JOBS:-4}" RELEASE="$version" CC="$cc" BURN_SOURCE=burn137.c \
     PORT_LDFLAGS="-m32 -no-pie -lm -Wl,--wrap=zstart $build/src/netplay-hook.o" >/dev/null
-install -m 755 zsnes "$output"
+install -D -m 755 zsnes "$output"
 file "$output"
