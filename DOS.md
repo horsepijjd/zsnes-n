@@ -10,7 +10,7 @@ ZSNES 1.37N and 1.38N support TCP and UDP netplay through ZLinker, as well as IP
 
 ## Build and package
 
-Install Windows-hosted DJGPP, GNU Make for Windows, and NASM or Yasm. Use paths to the extracted [Watt-32 source distribution](https://www.watt-32.net/) and to `src/obj` from the [original ZSNES 1.36 source archive](https://sourceforge.net/projects/zsnes/files/zsnes/ZSNES%201.36/). The build uses the original `dosbuff.o`, `ipx.o` and `zipx.o` because the ZSNES source snapshot contains those routines as objects. The script builds `libwatt.a` with DJGPP on first use. You can also point `-Watt32` at a tree with that library already built.
+Install Windows-hosted DJGPP, GNU Make for Windows, and NASM or Yasm. Run `git submodule update --init third_party/zlib` to initialize the pinned zlib 1.4 sources. Use paths to the extracted [Watt-32 source distribution](https://www.watt-32.net/) and to `src/obj` from the [original ZSNES 1.36 source archive](https://sourceforge.net/projects/zsnes/files/zsnes/ZSNES%201.36/). The build uses the original `dosbuff.o`, `ipx.o` and `zipx.o` because the ZSNES source snapshot contains those routines as objects. The script builds `libwatt.a` with DJGPP on first use. You can also point `-Watt32` at a tree with that library already built.
 
 For the two self-contained DPMI variants, extract `CWSDSTUB.EXE` from `csdpmi7b.zip` and `PMODSTUB.EXE` from `pmode13b.zip`. The script builds a variant when its stub is available. [DJGPP package mirror](https://ftp.no.gpg4win.org/pub/djgpp/current/v2misc/)
 

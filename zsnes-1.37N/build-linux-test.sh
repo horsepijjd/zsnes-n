@@ -22,9 +22,10 @@ arch=$($cc -m32 -print-multiarch)
 defines="-DZSNES_136N -DZSNES_137N"
 [ "$version" = 138 ] && defines="$defines -DZSNES_138N"
 $cc -m32 -std=gnu89 -O2 $defines -c -o netplay-hook.o "$release/tests/linux-netplay-hook.c"
-CC="$cc -m32 -std=gnu89" NASMPATH="$assembler" NFLAGS=-I./ \
+sh "$release/../third_party/build-zlib.sh" "$release/../third_party" "$build/zlib" "$cc -m32" >/dev/null
+CC="$cc -m32 -std=gnu89 -I../zlib" LDFLAGS="-L../zlib" NASMPATH="$assembler" NFLAGS=-I./ \
     sh ./configure --host=i686-pc-linux-gnu --target=i686-pc-linux-gnu \
-    --without-opengl --without-png --x-includes=/usr/include --x-libraries="/usr/lib/$arch" >/dev/null
+    --without-opengl --x-includes=/usr/include --x-libraries="/usr/lib/$arch" ${ZSNES_SRC:+--without-png} >/dev/null
 # PORT_LDFLAGS is appended to the link line. Keep the makefile's value and add the hook.
 make -j"${JOBS:-4}" RELEASE="$version" CC="$cc" BURN_SOURCE=burn137.c \
     PORT_LDFLAGS="-m32 -no-pie -lm -Wl,--wrap=zstart $build/src/netplay-hook.o" >/dev/null

@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <limits.h>
+#include <zlib.h>
 #ifndef _WIN32
 #include <strings.h>
 #define _stricmp strcasecmp
@@ -12,7 +13,6 @@
 
 #define MAX_ROM (8u * 1024 * 1024 + 32768)
 #define MAX_PACKED (MAX_ROM + 65536)
-extern int InflateROM(const unsigned char *, size_t, unsigned char *, size_t);
 
 static unsigned le16(const unsigned char *p)
 {
@@ -24,15 +24,21 @@ static uint32_t le32(const unsigned char *p)
     return le16(p) | ((uint32_t)le16(p + 2) << 16);
 }
 
-static uint32_t checksum(const unsigned char *p, size_t size)
+static int inflate_rom(unsigned char *data, unsigned packed, unsigned char *out, unsigned len)
 {
-    uint32_t crc = 0xffffffffu;
-    unsigned i;
-    while (size--) {
-        crc ^= *p++;
-        for (i = 0; i < 8; ++i) crc = (crc >> 1) ^ ((0u - (crc & 1)) & 0xedb88320u);
-    }
-    return ~crc;
+    z_stream stream = {0};
+    int result;
+
+    /* The archive readers handle the ZIP and gzip framing and checksums. */
+    if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) return 0;
+    stream.next_in = data;
+    stream.avail_in = packed;
+    stream.next_out = out;
+    stream.avail_out = len;
+    result = inflate(&stream, Z_FINISH);
+    result = result == Z_STREAM_END && stream.avail_in == 0 && stream.total_out == len;
+    inflateEnd(&stream);
+    return result;
 }
 
 static int rom_member(const char *name)
@@ -77,10 +83,10 @@ static int read_member(FILE *f, const unsigned char *entry, unsigned char *out, 
         fseek(f, le16(local+26) + le16(local+28), SEEK_CUR)) return -1;
     if (method == 0) ok = packed == len && fread(out, 1, len, f) == len;
     else if ((data = malloc(packed ? packed : 1)) != NULL) {
-        ok = fread(data, 1, packed, f) == packed && InflateROM(data, packed, out, len);
+        ok = fread(data, 1, packed, f) == packed && inflate_rom(data, packed, out, len);
         free(data);
     }
-    return ok && checksum(out, len) == le32(entry+16) ? (int)len : -1;
+    return ok && crc32(0, out, len) == le32(entry+16) ? (int)len : -1;
 }
 
 /* Return one entry, end of directory, or an I/O error. Long names cannot
@@ -243,7 +249,7 @@ int OpenGzipROM(FILE *f, unsigned char **output, unsigned *size)
     data = malloc(end-start);
     if (out && data && !fseek(f, start, SEEK_SET)) {
         i = (unsigned)(end-start);
-        ok = fread(data, 1, i, f) == i && InflateROM(data, i, out, len) && checksum(out, len) == le32(footer);
+        ok = fread(data, 1, i, f) == i && inflate_rom(data, i, out, len) && crc32(0, out, len) == le32(footer);
     }
     free(data);
     if (!ok) { free(out); return -1; }

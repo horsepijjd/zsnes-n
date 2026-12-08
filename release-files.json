@@ -5,6 +5,7 @@
     "README.md": "README.md",
     "RELEASE-NOTES.md": "RELEASE-NOTES.md",
     "LICENSE": "LICENSE",
+    "ZLIB-LICENSE.txt": "third_party/zlib/LICENSE",
     "DOS.md": "DOS.md",
     "authors.txt": "zsnes-1.36/authors.txt",
     "zsnes-1.37N/README.md": "zsnes-1.37N/README.md",

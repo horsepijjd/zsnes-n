@@ -13,20 +13,31 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 
 
+def build_info(target):
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    changes = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True)
+    zlib = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT / "third_party/zlib", text=True).strip()
+    return (
+        f"Source revision: {revision}\n"
+        f"Working tree changes included: {'yes' if changes else 'no'}\n"
+        f"zlib revision: {zlib}\n"
+        f"Target: {target}\n"
+    )
+
+
 def package(target, output):
     release = json.loads((ROOT / "release-files.json").read_text(encoding="utf-8"))
     version = release["version"]
     if os.environ.get("GITHUB_REF_TYPE") == "tag" and os.environ.get("GITHUB_REF_NAME") != f"v{version}":
         raise SystemExit(f"Expected release tag v{version}")
     base = f"{release['name']}-v{version}-{target}"
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp) / base
         folder.mkdir()
-        (folder / "BUILD-INFO.txt").write_text(
-            f"Source revision: {revision}\nTarget: {target}\n", encoding="utf-8")
-        for asset, source in (release["docs"] | release["targets"][target]).items():
+        (folder / "BUILD-INFO.txt").write_text(build_info(target), encoding="utf-8")
+        for asset, source in {**release["docs"], **release["targets"][target]}.items():
             dest = folder / asset
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / source, dest)

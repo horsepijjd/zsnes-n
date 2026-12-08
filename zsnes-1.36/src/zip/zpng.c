@@ -1,244 +1,148 @@
 #include "zpng.h"
 
-
-#ifdef __WIN32__
-	#include <windows.h>
-	
-	#ifdef __WIN32DBG__
-		#include <crtdbg.h>
-	#endif
-#endif
-
-#ifdef __MSDOS__
-	#include <sys/types.h>
-	#include <sys/stat.h>
-	#include <unistd.h>
-	#include <stdlib.h>
-#endif
-
-#ifdef __LINUX__
-#include "../gblhdr.h"
-#endif
-
-extern unsigned int vidbuffer;
-extern unsigned int BitConv32Ptr;
-
-#ifdef __PNG__
+#ifndef NO_PNG
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <zlib.h>
 
-int Png_Dump(const char * filename, unsigned short width, unsigned short height, unsigned char * image_data, bool usebgr)
+#ifdef __WIN32__
+#include <windows.h>
+#endif
+
+extern unsigned char *vidbuffer;
+extern unsigned char cbitmode;
+extern unsigned short resolutn;
+extern unsigned int vesa2_rpos, vesa2_gpos, vesa2_bpos;
+#ifndef __MSDOS__
+extern char fnames[512];
+#endif
+
+enum { width = 256, stride = 288, row_size = 1 + width * 3 };
+
+static void put_be32(unsigned char *out, unsigned long value)
 {
-	png_structp png_ptr;
-	png_infop info_ptr;
-	png_bytep * row_pointers;
-	/*Set scanline width for 32-bit color data*/
-	int scanline=width*4;
-	int i; /*counter.*/
-	int png_transforms=0;
-	png_color fake_pal;
-	/*Try to open the file.*/
-	FILE *fp = fopen(filename, "wb");
-	if (!fp)
-	{
-		return (-1);
-	}
-	
-	fake_pal.red = 0;
-	fake_pal.green = 0;
-	fake_pal.blue = 0;
-	/*Try to create png write struct, fail if we cannot.*/
-	png_ptr = png_create_write_struct
-		(PNG_LIBPNG_VER_STRING, NULL,/*(png_voidp)user_error_ptr,
-		user_error_fn*/NULL, NULL/*user_warning_fn*/);
-		if (!png_ptr)
-			return (-1);
-						
-	/*set png I/O source.*/
-	png_init_io(png_ptr, fp);
-						
-	/* set the zlib compression level */
-	png_set_compression_level(png_ptr,
-		Z_BEST_COMPRESSION);
-	
-	/* set other zlib parameters */
-	png_set_compression_mem_level(png_ptr, 8);
-	png_set_compression_strategy(png_ptr,
-		Z_DEFAULT_STRATEGY);
-	png_set_compression_window_bits(png_ptr, 15);
-	png_set_compression_method(png_ptr, 8);
-	png_set_compression_buffer_size(png_ptr, 8192);
-
-	/*try to create info struct. Fail and delete existing structs if info struct cannot be created.*/
-	info_ptr = png_create_info_struct(png_ptr);
-	if (!info_ptr)
-	{
-		png_destroy_write_struct(&png_ptr,
-			(png_infopp)NULL);
-			return (-1);
-	}
-
-	
-	/*set a lot of image info (code adapted from libpng documentation!)*/
-	png_set_IHDR(png_ptr, info_ptr, width, height,
-		8, PNG_COLOR_TYPE_RGB_ALPHA, PNG_INTERLACE_NONE,
-		PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
-	
-	/*Allocate an array of scanline pointers*/
-	row_pointers=(png_bytep*)malloc(height*sizeof(png_bytep));
-	for (i=0;i<height;i++)
-	{
-#ifdef __UPSIDE_DOWN__
-		/*invert to normal image format.*/
-		row_pointers[i]=&image_data[scanline*(height-i-1)];
-#else
-		row_pointers[i]=&image_data[scanline*i];
-#endif
-	}
-
-	/*tell the png library what to encode.*/
-	png_set_rows(png_ptr, info_ptr, row_pointers);
-
-	if(usebgr)
-		png_transforms|=PNG_TRANSFORM_BGR;
-	/*Write image to file*/
-	png_write_png(png_ptr, info_ptr, png_transforms, NULL);
-
-	/*close file*/
-	fclose(fp);
-	
-	/*Destroy PNG structs*/
-	png_destroy_write_struct(&png_ptr, &info_ptr);
-	
-	/*clean up dynamically allocated RAM.*/
-	free(row_pointers);
-
-#ifdef __WIN32DBG__
-	_CrtDumpMemoryLeaks();
-#endif
-	return 0;
+    out[0] = (unsigned char)(value >> 24);
+    out[1] = (unsigned char)(value >> 16);
+    out[2] = (unsigned char)(value >> 8);
+    out[3] = (unsigned char)value;
 }
 
-char *generate_filename(void)
+static int write_chunk(FILE *file, const char *type, const unsigned char *data, unsigned size)
 {
-	extern char fnames;
-	char *filename;
-	char *tmp = &fnames;
-	short i=0;
+    unsigned char header[8], checksum[4];
+    unsigned long crc = crc32(0, (const unsigned char *)type, 4);
+    put_be32(header, size);
+    memcpy(header + 4, type, 4);
+    if (size) crc = crc32(crc, data, size);
+    put_be32(checksum, crc);
+    return fwrite(header, 1, sizeof(header), file) == sizeof(header) &&
+           (!size || fwrite(data, 1, size, file) == size) &&
+           fwrite(checksum, 1, sizeof(checksum), file) == sizeof(checksum);
+}
+
+static void write_png(const char *name, const unsigned char *rows, unsigned height)
+{
+    static const unsigned char signature[] = {137, 80, 78, 71, 13, 10, 26, 10};
+    unsigned char ihdr[13] = {0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0};
+    unsigned long input_size = row_size * height, size = compressBound(input_size);
+    unsigned char *data = malloc(size);
+    FILE *file;
+    int ok = 0;
+
+    if (!data) return;
+    if (compress2(data, &size, rows, input_size, Z_BEST_COMPRESSION) == Z_OK &&
+        (file = fopen(name, "wb")) != NULL) {
+        put_be32(ihdr, width);
+        put_be32(ihdr + 4, height);
+        ok = fwrite(signature, 1, sizeof(signature), file) == sizeof(signature) &&
+             write_chunk(file, "IHDR", ihdr, sizeof(ihdr)) &&
+             write_chunk(file, "IDAT", data, (unsigned)size) &&
+             write_chunk(file, "IEND", NULL, 0);
+        if (fclose(file)) ok = 0;
+        if (!ok) remove(name);
+    }
+    free(data);
+}
+
+static int screenshot_name(char name[544])
+{
+    char *suffix = name;
 #ifdef __WIN32__
-	SYSTEMTIME time;
+    SYSTEMTIME time;
 #else
-	struct stat buf;
+    struct stat info;
+    unsigned i;
 #endif
 
+#ifndef __MSDOS__
+    const char *base = fnames + 1;
+    const char *p;
+    for (p = base; *p; ++p)
+        if (*p == '/' || *p == '\\') base = p + 1;
+    p = strrchr(base, '.');
+    if (p == NULL || p == base) p = base + strlen(base);
+    while (base < p) {
+        *suffix++ = *base == ' ' ? '_' : *base;
+        ++base;
+    }
+    if (suffix == name) {
+        memcpy(name, "Image", 5);
+        suffix += 5;
+    }
+#endif
+
+#ifdef __WIN32__
+    GetLocalTime(&time);
+    sprintf(suffix, " %04u %02u_%02u %02u-%02u-%02u.png", (unsigned)time.wYear,
+            (unsigned)time.wMonth, (unsigned)time.wDay, (unsigned)time.wHour,
+            (unsigned)time.wMinute, (unsigned)time.wSecond);
+    return 1;
+#else
+    for (i = 0; i < 10000; ++i) {
 #ifdef __MSDOS__
-	filename = (char *)malloc(14);
-	for(i=0;i<10000;i++)
-	{
-		if(i>1000)
-			sprintf(filename, "Image%03d.png", i);
-		else sprintf(filename, "Imag%04d.png", i);
-		if(stat(filename, &buf)==-1)
-			break;
-	}
-	return filename;
+        sprintf(suffix, i < 1000 ? "Image%03u.png" : "Imag%04u.png", i);
+#else
+        sprintf(suffix, "_%04u.png", i);
 #endif
-
-
-	tmp++;         // the first char is the string length
-	// removes the path if there is one
-	while (*tmp!=0) tmp++;
-	while ((*tmp!='/') && (tmp!=&fnames)) tmp--;
-	tmp++;
-	// allocates enough memory to store the filename
-#ifdef __LINUX__
-	filename = (char *)malloc(strlen(tmp)+10);
+        if (stat(name, &info) != 0) return 1;
+    }
+    return 0;
 #endif
-#ifdef __WIN32__
-	filename = (char *)malloc(strlen(tmp)+25);
-#endif
-	strcpy(filename, tmp);
-	tmp = filename;
-	while (*tmp!='.') {
-	  if (*tmp == ' ') *tmp = '_';
-	  tmp++;
-	}
-
-#ifdef __WIN32__
-	/*get system time.*/
-	GetLocalTime(&time);
-	
-	/*make filename from local time*/
-	wsprintf(tmp," %d %02d_%02d %02d-%02d-%02d.png\0", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond);
-#endif
-#ifdef __LINUX__
-	/*find first unused file*/
-
-	/*Note: this results in a 1000 image limit!*/
-
-	for(i=0;i<10000;i++)
-	{
-	  sprintf(tmp, "_%04d.png", i);
-	  if(stat(filename, &buf)==-1)
-	    break;
-	}
-#endif
-	return filename;
 }
 
 void Grab_PNG_Data(void)
 {
-	 char *filename;
-	 bool is_bgr_data=true;
+    char name[544];
+    unsigned y, x, height = resolutn == 239 ? 239 : 224;
+    unsigned char *rows, *row;
 
-	/*These are the variables used to perform the 32-bit conversion*/
-	int i,j;
-	unsigned short* pixel;
-	unsigned short conv_pixel;
-	/*Set scanline width for 32-bit color data: 4*256 = 1024*/
-	int scanline=1024;
-	unsigned char *DIBits;
-	unsigned int * lookup32=(unsigned int *)BitConv32Ptr;
-	unsigned int * DBits;
-
-	filename = generate_filename();
-
-	/*Allocate image buffer for DIB data*/
-	DIBits=(unsigned char*)malloc(scanline*224);
-
-	/*Cast pointer to 32-bit data type*/
-	DBits=(unsigned int*) DIBits;
-
-	/*Use zsKnight's 16 to 32 bit color conversion*/
-	pixel=(unsigned short*)(vidbuffer);
-	for(i=0;i<224;i++)
-	{
-		for(j=0;j<256;j++)
-		{
-
-			conv_pixel=pixel[(i*288)+j+16];
-#ifndef __MSDOS__
-			DBits[i*256+j]=lookup32[conv_pixel];
-#else
-			DBits[i*256+j]=((conv_pixel&0xF800)<<8)+
-              ((conv_pixel&0x07E0)<<5)+
-              ((conv_pixel&0x001F)<<3)+0xFF000000;
-#endif
-		}
-	}
-
-	/*compress and write the PNG*/
-	Png_Dump(filename, 256, 224, DIBits, is_bgr_data);
-
-	free(DIBits);
-	free(filename);
-
-#ifdef __WIN32DBG__
-	_CrtDumpMemoryLeaks();
-#endif
-
+    if (!screenshot_name(name)) return;
+    rows = malloc(row_size * height);
+    if (!rows) return;
+    row = rows;
+    for (y = 0; y < height; ++y) {
+        unsigned offset = (y + 1) * stride + 16;
+        *row++ = 0;
+        if (cbitmode == 1) {
+            const unsigned short *pixels = (const unsigned short *)vidbuffer + offset;
+            for (x = 0; x < width; ++x) {
+                unsigned pixel = pixels[x];
+                *row++ = (unsigned char)(((pixel >> vesa2_rpos) & 31) << 3);
+                *row++ = (unsigned char)(((pixel >> vesa2_gpos) & 31) << 3);
+                *row++ = (unsigned char)(((pixel >> vesa2_bpos) & 31) << 3);
+            }
+        } else {
+            const unsigned char *pixels = vidbuffer + offset;
+            const unsigned char *palette = vidbuffer + 100001;
+            for (x = 0; x < width; ++x) {
+                memcpy(row, palette + pixels[x] * 3, 3);
+                row += 3;
+            }
+        }
+    }
+    write_png(name, rows, height);
+    free(rows);
 }
-
 #endif

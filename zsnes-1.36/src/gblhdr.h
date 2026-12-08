@@ -105,9 +105,6 @@
 	#include <netdb.h>
 	#include <utime.h>
 	#include <zlib.h>
-	#ifndef NO_PNG
-		#include <png.h>
-	#endif
 	#endif
 
 	#ifdef __LINUX__

@@ -6,11 +6,11 @@ On x86-64 Ubuntu 24.04 or its WSL distribution, install the tools once.
 sudo dpkg --add-architecture i386
 sudo apt-get update
 sudo apt-get install build-essential gcc-multilib nasm libsdl1.2-dev:i386 \
-    zlib1g-dev:i386 libx11-dev:i386 file python3 \
+    libx11-dev:i386 file python3 \
     xdotool x11-apps imagemagick xvfb xauth
 ```
 
-Install Rust and Cargo 1.85 or newer to build the two Rust servers. From the `linux-testing` directory, run the tester.
+Install Rust and Cargo 1.85 or newer to build the two Rust servers. In a Git checkout, run `git submodule update --init third_party/zlib` from the repository root before building the clients. From the `linux-testing` directory, run the tester.
 
 ```sh
 ./test.sh

@@ -17,9 +17,10 @@ chmod +x config.guess config.sub install-sh
 cc=${CC:-gcc}
 assembler=$(command -v yasm || command -v nasm)
 arch=$($cc -m32 -print-multiarch)
-CC="$cc -m32 -std=gnu89" NASMPATH="$assembler" NFLAGS=-I./ \
+sh "$release/../third_party/build-zlib.sh" "$release/../third_party" "$build/zlib" "$cc -m32"
+CC="$cc -m32 -std=gnu89 -I../zlib" LDFLAGS="-L../zlib" NASMPATH="$assembler" NFLAGS=-I./ \
     sh ./configure --host=i686-pc-linux-gnu --target=i686-pc-linux-gnu \
-    --without-opengl --without-png --x-includes=/usr/include --x-libraries="/usr/lib/$arch"
+    --without-opengl --x-includes=/usr/include --x-libraries="/usr/lib/$arch"
 make -j"${JOBS:-4}" RELEASE="$version" CC="$cc" BURN_SOURCE=burn137.c
 file zsnes
 if [ "${2:-}" != --build-only ]; then

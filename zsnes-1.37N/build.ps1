@@ -10,6 +10,10 @@ param(
 $ErrorActionPreference = "Stop"
 if ($OutputPath) { $OutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath) }
 $src = (Resolve-Path "$PSScriptRoot/../zsnes-1.36/src").Path
+$zlib = Join-Path $PSScriptRoot '../third_party/zlib'
+if (!(Test-Path -LiteralPath "$zlib/zlib.h")) { throw 'Initialize zlib 1.4 with git submodule update --init third_party/zlib.' }
+$zlib = (Resolve-Path -LiteralPath $zlib).Path
+. "$PSScriptRoot/../third_party/build-zlib.ps1"
 $obj = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("zsnes137n-" + [guid]::NewGuid()))
 function Invoke-Checked($program, [string[]]$arguments) {
     # NASM and the compilers can emit warnings to stderr and still succeed.
@@ -39,6 +43,7 @@ try {
         $linkFlags=@('/subsystem:windows,4.00')
         $runtimeLibs=@()
     }
+    $zlibLibrary = Build-Zlib $zlib $obj.FullName $arch
     $objects = @()
     $asmRelease = @()
     $cRelease = @()
@@ -48,10 +53,10 @@ try {
         $stem = $entry.Substring(0, $entry.Length - 4)
         $target = Join-Path $obj.FullName ($entry -replace '[\\/]', '_')
         if (Test-Path "$stem.asm") {
-            Invoke-Checked $Assembler ($asmRelease + @('-I./','-f','win32','-D__WIN32__','-DZSNES_136N','-DZSNES_137N','-DNO_PNG','-o',$target,"$stem.asm"))
+            Invoke-Checked $Assembler ($asmRelease + @('-I./','-f','win32','-D__WIN32__','-DZSNES_136N','-DZSNES_137N','-o',$target,"$stem.asm"))
         } else {
             $source = if (Test-Path "$stem.cpp") { "$stem.cpp" } else { "$stem.c" }
-            Invoke-Checked cl ($cRelease + @('/nologo','/c','/O2','/MT',$arch,'/D__WIN32__','/DZSNES_136N','/DZSNES_137N','/DNO_PNG',"/Fo$target",$source))
+            Invoke-Checked cl ($cRelease + @('/nologo','/c','/O2','/MT',$arch,'/D__WIN32__','/DZSNES_136N','/DZSNES_137N',"/I$zlib","/Fo$target",$source))
         }
         $objects += $target
     }
@@ -77,15 +82,15 @@ try {
     $burn = Join-Path $obj.FullName 'burn.obj'
     Invoke-Checked cl @('/nologo','/c','/O2','/MT',$arch,"/Fo$burn","$src/../../zsnes_1_51/src/effects/burn.c")
     $objects += $burn
-    foreach ($name in @('romarchive', 'rominflate', 'romfile')) {
+    foreach ($name in @('romarchive', 'romfile')) {
         $target = Join-Path $obj.FullName "$name.obj"
-        Invoke-Checked cl ($cRelease + @('/nologo','/c','/O2','/MT',$arch,"/Fo$target","zip/$name.c"))
+        Invoke-Checked cl ($cRelease + @('/nologo','/c','/O2','/MT',$arch,"/I$zlib","/Fo$target","zip/$name.c"))
         $objects += $target
     }
     $res = Join-Path $obj.FullName 'zsnes.res'
     Invoke-Checked rc @('/i','win','/fo',$res,'win/zsnes.rc')
     $exe = Join-Path $obj.FullName 'zsnes137n.exe'
-    Invoke-Checked link (@('/nologo',"/out:$exe",'/machine:x86','/section:.text,erw') + $linkFlags + $objects + @($res,'wsock32.lib','user32.lib','gdi32.lib','shell32.lib','winmm.lib','ddraw.lib','dxguid.lib','dsound.lib','dinput8.lib') + $runtimeLibs)
+    Invoke-Checked link (@('/nologo',"/out:$exe",'/machine:x86','/section:.text,erw') + $linkFlags + $objects + @($res,$zlibLibrary,'wsock32.lib','user32.lib','gdi32.lib','shell32.lib','winmm.lib','ddraw.lib','dxguid.lib','dsound.lib','dinput8.lib') + $runtimeLibs)
     $destination = if ($Release -eq '138') { Join-Path $PSScriptRoot '../zsnes-1.38N/zsnes138n.exe' } else { Join-Path $PSScriptRoot 'zsnes137n.exe' }
     if ($VC6) { $destination=Join-Path (Split-Path $destination -Parent) "zsnes${Release}n-vc6.exe" }
     if ($OutputPath) { $destination = $OutputPath }

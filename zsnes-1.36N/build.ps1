@@ -1,13 +1,20 @@
 # Run from an x86 MSVC developer shell. All intermediates go in Temp.
 param(
-    [Parameter(Mandatory=$true)][string]$ZlibInclude,
-    [Parameter(Mandatory=$true)][string]$Zlib,
+    [string]$ZlibInclude,
+    [string]$Zlib,
     [string]$Assembler = "nasm",
     [string]$OutputPath = "$PSScriptRoot/zsnes136n.exe"
 )
 $ErrorActionPreference = "Stop"
+# Without -Zlib and -ZlibInclude, build x86 zlib from the pinned third_party/zlib submodule.
+if (!$ZlibInclude -xor !$Zlib) { throw 'Pass both -ZlibInclude and -Zlib, or neither.' }
+$builtZlib = !$Zlib
+if ($builtZlib) {
+    $ZlibInclude = Join-Path $PSScriptRoot '../third_party/zlib'
+    if (!(Test-Path -LiteralPath "$ZlibInclude/zlib.h")) { throw 'Initialize the zlib submodule with git submodule update --init third_party/zlib.' }
+}
 $include = (Resolve-Path -LiteralPath $ZlibInclude).Path
-$z = (Resolve-Path -LiteralPath $Zlib).Path
+. "$PSScriptRoot/../third_party/build-zlib.ps1"
 $exe = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 $src = (Resolve-Path "$PSScriptRoot/../zsnes-1.36/src").Path
 $obj = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("zsnes136n-" + [guid]::NewGuid()))
@@ -17,15 +24,18 @@ function Invoke-Checked($program, [string[]]$arguments) {
 }
 Push-Location $src
 try {
+    if ($builtZlib) {
+        $z = Build-Zlib $include $obj.FullName
+    } else { $z = (Resolve-Path -LiteralPath $Zlib).Path }
     $objects = @()
     foreach ($entry in ((Get-Content -Raw link.win32) -split '\s+' -like '*.obj')) {
         $stem = $entry.Substring(0, $entry.Length - 4)
         $target = Join-Path $obj.FullName ($entry -replace '[\\/]', '_')
         if (Test-Path "$stem.asm") {
-            Invoke-Checked $Assembler @('-I./','-f','win32','-D__WIN32__','-DZSNES_136N','-DNO_PNG','-o',$target,"$stem.asm")
+            Invoke-Checked $Assembler @('-I./','-f','win32','-D__WIN32__','-DZSNES_136N','-o',$target,"$stem.asm")
         } else {
             $source = if (Test-Path "$stem.cpp") { "$stem.cpp" } else { "$stem.c" }
-            Invoke-Checked cl @('/nologo','/c','/O2','/MT','/D__WIN32__','/DZSNES_136N','/DNO_PNG',"/I$include","/Fo$target",$source)
+            Invoke-Checked cl @('/nologo','/c','/O2','/MT','/D__WIN32__','/DZSNES_136N',"/I$include","/Fo$target",$source)
         }
         $objects += $target
     }

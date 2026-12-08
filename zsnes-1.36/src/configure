@@ -1641,40 +1641,7 @@ if test "${with_png+set}" = set; then
   with_png=$withval
 fi
 
-echo $ac_n "checking for libPNG support""... $ac_c" 1>&6
-echo "configure:1646: checking for libPNG support" >&5
-if test x$with_png != xno; then
-	with_png=no
-	cat > conftest.$ac_ext <<EOF
-#line 1650 "configure"
-#include "confdefs.h"
-
-	#include <png.h>
-	/* Doesnt ac-try-compile ROCK? */
-	
-int main() {
-
-	
-; return 0; }
-EOF
-if { (eval echo configure:1661: \"$ac_compile\") 1>&5; (eval $ac_compile) 2>&5; }; then
-  rm -rf conftest*
-  
-	with_png=yes
-	
-else
-  echo "configure: failed program was:" >&5
-  cat conftest.$ac_ext >&5
-fi
-rm -f conftest*
-	echo "$ac_t""$with_png" 1>&6
-	if test x$with_png = xyes; then
-		LDFLAGS="$LDFLAGS -lpng"
-	fi
-else
-	echo "$ac_t""disabled by user" 1>&6
-fi
-if test x$with_png != xyes; then
+if test x$with_png = xno; then
 	CFLAGS="$CFLAGS -DNO_PNG"
 	NFLAGS="$NFLAGS -DNO_PNG"
 fi

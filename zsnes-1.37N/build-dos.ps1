@@ -45,6 +45,8 @@ if (!(Test-Path -LiteralPath (Join-Path $wattRoot 'lib/libwatt.a'))) {
     & "$PSScriptRoot/build-watt32.ps1" -Djgpp $Djgpp -Make $makeExe -Watt32 $wattRoot | Out-Null
 }
 $src = (Resolve-Path "$PSScriptRoot/../zsnes-1.36/src").Path
+$deps = (Resolve-Path "$PSScriptRoot/../third_party").Path
+if (!(Test-Path -LiteralPath "$deps/zlib/zlib.h")) { throw 'Initialize zlib 1.4 with git submodule update --init third_party/zlib.' }
 $burn = (Resolve-Path "$PSScriptRoot/../zsnes_1_51/src/effects/burn.c").Path
 $build = New-Item -Type Directory (Join-Path $env:TEMP ('zsnes-dos-' + [guid]::NewGuid()))
 $oldPath = $env:Path
@@ -63,7 +65,12 @@ try {
     $env:Path = "$(Split-Path $asmExe);$Djgpp/bin;$env:DJDIR/bin;$oldPath"
     # Windows PowerShell treats redirected compiler warnings as error records.
     $ErrorActionPreference = 'Continue'
-    & $makeExe -j4 -f makefile.dos "RELEASE=$Release" "CC=$prefix-gcc" "ASM=$(Split-Path $asmExe -Leaf)" BURN_SOURCE=burn137.c "WATT32=$($wattRoot.Replace('\','/'))" zsnes.exe
+    New-Item -ItemType Directory ../zlib | Out-Null
+    Copy-Item -Path "$deps/zlib/*.c","$deps/zlib/*.h","$deps/zlib-sources.mk" -Destination ../zlib
+    # Watt-32 has its own inflate symbols. Prefix the emulator's zlib symbols.
+    & $makeExe -j4 -C ../zlib -f "$deps/zlib.mk" "CC=$prefix-gcc" "AR=$prefix-ar" 'CFLAGS=-O2 -march=i486' ZLIB_CPPFLAGS=-DZ_PREFIX
+    if ($LASTEXITCODE) { throw "DOS zlib build failed ($LASTEXITCODE)" }
+    & $makeExe -j4 -f makefile.dos "RELEASE=$Release" "CC=$prefix-gcc" "ASM=$(Split-Path $asmExe -Leaf)" BURN_SOURCE=burn137.c "WATT32=$($wattRoot.Replace('\','/'))" ZLIB_DIR=../zlib zsnes.exe
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($code) { throw "DOS build failed ($code)" }

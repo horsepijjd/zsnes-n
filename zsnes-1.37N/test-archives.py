@@ -11,6 +11,11 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent
 src = root.parent / 'zsnes-1.36' / 'src' / 'zip'
+deps = root.parent / 'third_party'
+zlib_src = deps / 'zlib'
+if not (zlib_src / 'zlib.h').is_file():
+    raise SystemExit('Initialize zlib 1.4 with git submodule update --init third_party/zlib.')
+zlib_sources = (deps / 'zlib-sources.mk').read_text().split('=', 1)[1].split()
 data = b'\x89' * 32768
 rng = random.Random(137)
 data += bytes(bytearray(rng.getrandbits(8) for _ in range(32768)))
@@ -18,9 +23,14 @@ patch = b'PATCH' + b'\0\0\1\0\1XEOF'
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp)
     exe = tmp / 'reader.exe'
-    sources = [str(root/'tests'/'reader.c'), str(src/'romarchive.c'), str(src/'rominflate.c')]
-    compiler = ['cl', '/nologo', '/O2', '/MT', '/Fe' + str(exe)] if os.name == 'nt' else [
-        os.environ.get('CC', 'cc'), '-std=gnu89', '-O2', '-o', str(exe)]
+    sources = [str(root/'tests'/'reader.c'), str(src/'romarchive.c'), str(src/'zpng.c')]
+    sources += [str(zlib_src / name) for name in zlib_sources]
+    compiler = (
+        ['cl', '/nologo', '/O2', '/MT', '/D__WIN32__', '/I' + str(zlib_src), '/Fe' + str(exe)]
+        if os.name == 'nt' else
+        [os.environ.get('CC', 'cc'), '-O2', '-DHAVE_UNISTD_H', '-DHAVE_STDARG_H',
+         '-I' + str(zlib_src), '-o', str(exe)]
+    )
     subprocess.check_call(compiler+sources, cwd=str(tmp))
 
     def check(kind, name, expected):
@@ -61,4 +71,38 @@ with tempfile.TemporaryDirectory() as tmp:
         check('gzip', 'data.gz', data)
     (tmp/'data.gz').write_bytes(gzip.compress(data)[:-6])
     check('gzip', 'data.gz', None)
-print('Passed ZIP member selection, numeric/alphabetic/IC splits, embedded IPS, all three DEFLATE block types and truncated gzip rejection.')
+    for broken in [
+        packed[:-8] + b'\0' + packed[-8:],
+        packed[:-4] + struct.pack('<I', len(data) - 1),
+        packed[:-4] + struct.pack('<I', len(data) + 1),
+        packed[:-8] + struct.pack('<II', 0, len(data)),
+    ]:
+        (tmp/'data.gz').write_bytes(broken)
+        check('gzip', 'data.gz', None)
+
+    for mode, height, first, last in [
+        ('rgb', 239, b'\xf8\0\0', b'\0\0\xf8'),
+        ('indexed', 224, b'\x13\x78\xfa', b'\x13\x78\xfa'),
+    ]:
+        subprocess.check_call([str(exe), mode], cwd=tmp)
+        png, = tmp.glob('cart.demo*.png')
+        image = png.read_bytes()
+        png.unlink()
+        assert image[:8] == b'\x89PNG\r\n\x1a\n'
+        pos = 8
+        chunks = {}
+        while pos < len(image):
+            length, name = struct.unpack_from('>I4s', image, pos)
+            payload = image[pos + 8:pos + 8 + length]
+            crc, = struct.unpack_from('>I', image, pos + 8 + length)
+            assert zlib.crc32(name + payload) == crc
+            chunks[name] = payload
+            pos += length + 12
+        assert list(chunks) == [b'IHDR', b'IDAT', b'IEND']
+        assert chunks[b'IHDR'] == struct.pack('>IIBBBBB', 256, height, 8, 2, 0, 0, 0)
+        assert chunks[b'IEND'] == b''
+        stride = 1 + 256 * 3
+        rows = zlib.decompress(chunks[b'IDAT'])
+        assert len(rows) == stride * height and rows[::stride] == bytes(height)
+        assert rows[1:4] == first and rows[-3:] == last
+print('Passed zlib 1.4 ZIP and gzip regressions and RGB and indexed PNG screenshot checks.')

@@ -58,7 +58,7 @@ MAINOBJ=cfgload.o endmem.o fixsin.o init.o ui.o vcache.o water.o smoke.o
 
 
 OBJS=${CHIPSOBJ} ${CPUOBJ} ${DOSOBJ} ${GUIOBJ} ${VIDEOBJ} ${PREOBJ} ${MAINOBJ} ${ZIPOBJ}
-LIBS=-lz -lm -lpng
+LIBS=-lz -lm
 #CFLAGS=-O2 -Wall -Wno-unused -D__MSDOS__
 CFLAGS=-O3 -march=i486 -fno-rtti -fno-exceptions -ffast-math\
 -fomit-frame-pointer -fno-unroll-loops -Wall -Wno-unused -D__MSDOS__
@@ -70,13 +70,12 @@ PP=gpp
 
 ifneq ($(filter 137 138,$(RELEASE)),)
 include release137.mk
-CFLAGS += $(NDEFS) -DNO_PNG -fcommon -std=gnu89
-ASMFLAGS += -I./ $(NDEFS) -DNO_PNG
+CFLAGS += $(NDEFS) -fcommon -std=gnu89
+ASMFLAGS += -I./ $(NDEFS)
 # NASM's multipass optimizer takes several minutes on this macro-heavy module.
 ifneq ($(findstring nasm,$(notdir $(ASM))),)
 $(VIDEODIR)/newg162.o: ASMFLAGS += -O1
 endif
-LIBS = -lm
 # Internet netplay over Watt-32. Its BSD headers replace DJGPP's socket
 # headers, so they are visible only to the network objects.
 WATT32 ?= ../../watt32
@@ -85,7 +84,11 @@ ifeq ($(RELEASE),138)
 NETOBJ += win/public138.o win/netdirect.o win/netcart.o
 endif
 MAINOBJ += $(NETOBJ)
-LIBS = -L"$(WATT32)/lib" -lwatt -lm
+LIBS = -L"$(WATT32)/lib" -lwatt -lm -lz
+ifneq ($(ZLIB_DIR),)
+zip/romarchive.o zip/zpng.o: CFLAGS += -DZ_PREFIX -I"$(ZLIB_DIR)"
+LIBS := -L"$(ZLIB_DIR)" $(LIBS)
+endif
 $(NETOBJ): CFLAGS += -I"$(WATT32)/inc"
 $(NETOBJ): win/net_platform.h
 # The binary-only IPX object exports its socket number as `socket', which

@@ -1075,8 +1075,15 @@ NEWSYM savepcx
 %ifndef NO_PNG
         cmp byte[ScreenShotFormat],1
         jne .notpng
+        cmp byte[cbitmode],1
+        jne .png8
+        call prepare16b
         call Grab_PNG_Data
-	ret
+        call restore16b
+        ret
+.png8
+        call Grab_PNG_Data
+        ret
 .notpng
 %endif
     

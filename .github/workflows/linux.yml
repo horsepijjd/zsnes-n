@@ -7,11 +7,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Install i386 build dependencies
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib nasm libsdl1.2-dev:i386 zlib1g-dev:i386 libx11-dev:i386
+          sudo apt-get install -y gcc-multilib nasm libsdl1.2-dev:i386 libx11-dev:i386
       - run: sh test-linux.sh --emulator-only
       - name: Package Linux release candidate
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')

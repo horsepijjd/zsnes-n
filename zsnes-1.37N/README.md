@@ -10,6 +10,8 @@ Use **Misc → Movie Opn → Record** and **Stop**. Movies use the selected movi
 
 ZIP members and gzip ROMs decompress in memory. Stored and DEFLATE ZIP entries, numbered, alphabetic and Nintendo Super System split cartridges and matching embedded IPS files are supported. The netplay checksum uses the unpacked cartridge bytes after removing copier headers, before mapper changes or IPS patching. Use the same IPS patch on every client. The protocol retains its 16-bit checksum.
 
+In the F1 menu, toggle the image format to **PNG**, then select **Save Snapshot**. PNG screenshots and compressed ROMs use the bundled zlib 1.4.
+
 Under **Config → Video**, scroll past the legacy modes, select a preset, and click **Set**. Modes 33–39 open a **3× through 9× integer** window. Modes 40–43 open a **720p, 1080p, 1440p, or 2160p** window. Mode 44, **Desktop Int Full**, fills the primary display at its current resolution. For example, `zsnes137n.exe -v 34` starts a 4× window.
 
 These modes center the largest whole scale that fits. Odd scales expand the regular 256-pixel image. Even scales expand the high-resolution renderer’s 512 individual dots. DirectDraw copies the finished image one-to-one. A 1080p desktop fits 4× with borders, and 2160p fits 9×. Fixed-multiple windows grow vertically when a game switches to 239-line overscan.
@@ -24,7 +26,7 @@ $env:ZSNES_APRIL_FOOLS = 'off'
 
 ## Build and test
 
-Run from the repository root in an x86 MSVC developer shell with a Windows SDK and NASM or Yasm. The executable contains the C runtime and ROM decompressor. The build accepts an assembler path through `-Assembler`.
+Run from the repository root in an x86 MSVC developer shell with a Windows SDK and NASM or Yasm. Initialize the pinned dependency with `git submodule update --init third_party/zlib`. The build statically links the C runtime and zlib 1.4. Pass an assembler path through `-Assembler`.
 
 On an interactive Windows desktop, run `.\zsnes-1.37N\test-windows.ps1` to test both N releases, or pass `-Release 137` for 1.37N only. The suite builds the Rust server offline and needs Python 3. Use `-Client137` and `-Client138` to select freshly built or VC6 executables. It runs the pixel and GUI checks in sequence and exercises TCP and UDP state restore, headered 8 MiB ZIP cartridges, coprocessor SRAM, and five-controller movie playback.
 
@@ -53,13 +55,13 @@ The multiplayer test generates its own ROM, reads the SNES controller registers 
 
 ## Linux and DOS builds
 
-From the repository root, run `sh zsnes-1.37N/build-linux.sh` on Linux or `wsl.exe --exec sh zsnes-1.37N/build-linux.sh` from PowerShell. The script needs GCC with 32-bit libc, SDL 1.2 and zlib development files for i386, GNU Make, and Yasm or NASM. It builds the SDL software renderer, writes `zsnes-1.37N/zsnes137n-linux`, and runs the command-line help as a startup check.
+Initialize the zlib submodule as above. From the repository root, run `sh zsnes-1.37N/build-linux.sh` on Linux or `wsl.exe --exec sh zsnes-1.37N/build-linux.sh` from PowerShell. The build needs GCC with 32-bit libc, SDL 1.2 and X11 development files for i386, GNU Make, and Yasm or NASM. It links zlib 1.4 statically, writes `zsnes-1.37N/zsnes137n-linux`, and runs the command-line help as a startup check.
 
 The Linux **Config → Video** menu includes 3× through 9× integer windows, 720p through 2160p integer presets, and desktop integer fullscreen. The software presets start at mode 4 in the standard SDL build. Select them by name in the menu or pass the mode number with `-v`. Fixed-scale windows adjust for 239-line overscan. Even scales use the doubled SNES raster for high-resolution modes. The integer presets use unfiltered pixels.
 
 Run `sh test-linux.sh --gui --emulator-only` to test prebuilt clients on a Linux desktop, WSLg or Xvfb. The [Linux GUI test guide](LINUX-GUI.md) lists the optional netplay checks and screenshot settings.
 
-See the [DOS guide](../DOS.md) for 1.37N and 1.38N DOS builds, DPMI options, netplay setup, and DOSBox-X tests. The DOS and SDL builds include the in-memory ROM reader and use BMP screenshots.
+See the [DOS guide](../DOS.md) for 1.37N and 1.38N DOS builds, DPMI options, netplay setup, and DOSBox-X tests. The DOS and SDL builds support PNG snapshots from the F1 menu.
 
 ## Security and compatibility
 

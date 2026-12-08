@@ -54,7 +54,7 @@ LDFLAGS="$LDFLAGS -L$x_libraries"
 
 dnl Checks for libraries.
 
-dnl -- Where is libSDL and zlib, and do we want/have libPNG and OpenGL support?
+dnl -- Where are libSDL and zlib, and do we want OpenGL support?
 
 AM_PATH_SDL(1.2.0,,[AC_MSG_ERROR(SDL >= 1.2.0 is required)])
 CFLAGS="$CFLAGS $SDL_CFLAGS"
@@ -101,24 +101,7 @@ else
 fi
 
 AC_ARG_WITH(png,   [  --without-png           Build without PNG screenshot support ],with_png=$withval)
-AC_MSG_CHECKING(for libPNG support)
-if test x$with_png != xno; then
-	with_png=no
-	AC_TRY_COMPILE([
-	#include <png.h>
-	/* Doesnt ac-try-compile ROCK? */
-	],[
-	],[
-	with_png=yes
-	])
-	AC_MSG_RESULT($with_png)
-	if test x$with_png = xyes; then
-		LDFLAGS="$LDFLAGS -lpng"
-	fi
-else
-	AC_MSG_RESULT(disabled by user)
-fi
-if test x$with_png != xyes; then
+if test x$with_png = xno; then
 	CFLAGS="$CFLAGS -DNO_PNG"
 	NFLAGS="$NFLAGS -DNO_PNG"
 fi
