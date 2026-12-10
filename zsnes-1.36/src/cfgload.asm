@@ -789,6 +789,12 @@ db 'NetDNS = %!',13,10
 .cfgfilesize equ $-.cfgfiledata
 
 NEWSYM getcfg
+%ifdef ZSNES_139N
+    EXTSYM NetCryptoConfigDirectory
+    pushad
+    call NetCryptoConfigDirectory
+    popad
+%endif
     mov byte[.forceauto],0
     ; open file
     mov edx,CMDLineStr

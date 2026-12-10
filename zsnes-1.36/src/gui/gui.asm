@@ -114,6 +114,11 @@ EXTSYM nmiprevaddrl,nmiprevaddrh,nmirept,nmiprevline,nmistatus,spcnumread
 EXTSYM NextLineCache,VidStartDraw,ResetTripleBuf,GUINGVID
 EXTSYM ScanCodeListing,AdjustFrequency,GUISaveVars,Init_Mouse
 EXTSYM Get_MouseData,Set_MouseXMax,Set_MouseYMax,Set_MousePosition,Get_MousePositionDisplacement
+%ifdef ZSNES_139N
+%ifdef __MSDOS__
+EXTSYM DOSNetEntropyPoll
+%endif
+%endif
 EXTSYM GUIInit,GUIDeInit,SpecialLine
 EXTSYM DrawWater,DrawSmoke,RemoteDisconnect,loadstate3
 EXTSYM ModemClearBuffer,IPXSearchval
@@ -208,6 +213,12 @@ NEWSYM GuiAsmStart
 
 %include "gui/guitools.inc"
 %include "gui/guimisc.inc"
+%ifdef ZSNES_139N
+%assign CryptoAlgorithmY 29
+%assign CryptoAlgorithmStep 12
+%assign CryptoCipherFirst 6
+%assign CryptoCipherGap 14
+%endif
 %include "gui/guimouse.inc"
 %include "gui/guiwindp.inc"
 %include "gui/guinetpl.inc"
@@ -662,9 +673,48 @@ NEWSYM CmdLineTCPIPAddress, times 256 db 0
 NEWSYM CmdLineTCPIPAddress, times 29 db 0
 %endif
 
-GUIwinorder times    18 db 0
-GUIwinpos   times    18 db 0
-GUIwinactiv times    18 db 0
+%ifdef ZSNES_139N
+CryptoWindow equ 19
+ConnectionWindow equ 20
+AlgorithmsWindow equ 21
+GUIWindowCount equ 22
+AboutCryptoX equ 100
+AboutCryptoRight equ 198
+AboutCryptoY equ 89
+AboutCryptoBottom equ AboutCryptoY+11
+AboutConnectionY equ 104
+AboutConnectionBottom equ AboutConnectionY+11
+CryptoAlgorithmsY equ 71
+CryptoAlgorithmsBottom equ CryptoAlgorithmsY+11
+%ifdef __MSDOS__
+CryptoCAHeadingY equ 92
+%else
+CryptoManagedRootsY equ 89
+CryptoCAHeadingY equ 107
+%endif
+CryptoCAOptionsY equ CryptoCAHeadingY+12
+CryptoDownloadY equ CryptoCAOptionsY+15
+CryptoDownloadBottom equ CryptoDownloadY+11
+CryptoCipherY equ CryptoAlgorithmY+CryptoCipherFirst*CryptoAlgorithmStep+CryptoCipherGap
+CryptoAllowX equ 126
+CryptoPreferX equ 165
+CryptoDisallowX equ 213
+AboutCryptoButton equ 93
+AboutConnectionButton equ 94
+CryptoAlgorithmsButton equ 95
+CryptoDownloadButton equ 96
+AboutX equ 25
+AboutWidth equ 205
+AboutHeight equ 193
+%else
+GUIWindowCount equ 18
+AboutX equ 50
+AboutWidth equ 190
+AboutHeight equ 190
+%endif
+GUIwinorder times GUIWindowCount db 0
+GUIwinpos   times GUIWindowCount db 0
+GUIwinactiv times GUIWindowCount db 0
 %ifdef DOS_INTERNET
 NEWSYM DialNumber, times 40 db 0
 NullModemPad db 0               ; controller chosen by /MD (1) or /ME (2)
@@ -678,16 +728,28 @@ ModemPTimer  dd 0       ; Timer for modem process
 ModemOKStat  db 0       ; OK is detected on modem status
 
 ;                LOAD STAT INPT OPT  VID  SND  CHT  NET  GMKEY GUIOP ABT  RSET SRC  STCN MOVE CMBO ADDO
-GUIwinposxo dd 0,5   ,60  ,30  ,55  ,50  ,35  ,5   ,30  ,10   ,10   ,50  ,65  ,20  ,70  ,50  ,3   ,50
+GUIwinposxo dd 0,5   ,60  ,30  ,55  ,50  ,35  ,5   ,30  ,10   ,10   ,AboutX,65  ,20  ,70  ,50  ,3   ,50
+%ifdef ZSNES_139N
+             dd 0,18,6,6
+%endif
 GUIwinposyo dd 0,20  ,70  ,30  ,20  ,20  ,20  ,20  ,30  ,20   ,20   ,20  ,60  ,30  ,65  ,50  ,22  ,60
-GUIwinsizex dd 0,244 ,126 ,189 ,167 ,170 ,188 ,244 ,8*16,235  ,240  ,190 ,9*16,8*16,9*16,140 ,250 ,160
+%ifdef ZSNES_139N
+             dd 0,28,38,35
+%endif
+GUIwinsizex dd 0,244 ,126 ,189 ,167 ,170 ,188 ,244 ,8*16,235  ,240  ,AboutWidth,9*16,8*16,9*16,140 ,250 ,160
 %ifdef PUBLIC_SELECTOR
 ROMTransferWindow equ 18
              dd 150
 %endif
-GUIwinsizey dd 0,190 ,3*16,166 ,190 ,192 ,188 ,191 ,40  ,189  ,150  ,190 ,42  ,40  ,42  ,70  ,190 ,100
+%ifdef ZSNES_139N
+             dd 222,244,244
+%endif
+GUIwinsizey dd 0,190 ,3*16,166 ,190 ,192 ,188 ,191 ,40  ,189  ,150  ,AboutHeight,42  ,40  ,42  ,70  ,190 ,100
 %ifdef PUBLIC_SELECTOR
              dd 46
+%endif
+%ifdef ZSNES_139N
+             dd 177,72,163
 %endif
 GUIwinptr   db 0
 
@@ -2190,6 +2252,21 @@ NEWSYM StartGUI
     ret
 .notrouble
 .mousedis2
+%ifdef ZSNES_139N
+%ifdef __MSDOS__
+    pushad
+    push dword pressed
+    movzx eax,word[mousebuttonstat]
+    push eax
+    movzx eax,word[GUImouseposy]
+    push eax
+    movzx eax,word[GUImouseposx]
+    push eax
+    call DOSNetEntropyPoll
+    add esp,16
+    popad
+%endif
+%endif
     call GUIUnBuffer
     cmp byte[CNetType],20
     je .nowater
@@ -3884,6 +3961,21 @@ DisplayBoxes:
     call DisplayGUIAddOns
     jmp .finstuff
 .noaddon
+%ifdef ZSNES_139N
+    cmp al,CryptoWindow
+    jne .nocrypto
+    call DisplayCryptoWindow
+    jmp .finstuff
+.nocrypto
+    cmp al,ConnectionWindow
+    jne .noconnection
+    call DisplayConnectionWindow
+    jmp .finstuff
+.noconnection
+    cmp al,AlgorithmsWindow
+    jne .finstuff
+    call DisplayAlgorithmsWindow
+%endif
 .finstuff
     pop esi
     inc esi

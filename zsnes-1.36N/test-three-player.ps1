@@ -13,6 +13,8 @@ param([string]$ServerExe = "$PSScriptRoot/../zlinker-rs/zlinker-private.exe",
       [string]$ClientExe = "$PSScriptRoot/zsnes136n.exe",
       [switch]$ZipRom, [switch]$RecordMovie, [switch]$CheckVideo, [switch]$Macro,
       [ValidateSet('Standard','SA1','SuperFX')][string]$Cartridge = 'Standard',
+      [ValidateSet('All','Data')][string]$SecureNetplay,
+      [string]$NetplayCertificate, [string]$NetplayPrivateKey, [string]$NetplayCA,
       # Pads (0-based) that run the DOS client in DOSBox-X instead of $ClientExe.
       [int[]]$DosPads = @(), [string]$DosClientExe, [string]$DosBoxExe, [string]$PacketDriver,
       # Saves DOSBox-X window captures of DOS pads after joining and after the run.
@@ -48,6 +50,15 @@ $largeSA1 = $Cartridge -eq 'SA1' -and $PSBoundParameters.ContainsKey('RomKiB')
 $roomInfo = @()
 if ($ImpairUdp -and $Transport -eq 'TCP') { throw '-ImpairUdp needs UDP or Mixed transport' }
 if (($TransferRom -or $SramSource -eq 'P2') -and $Players -lt 2) { throw 'This save or ROM scenario needs at least two players' }
+if ($SecureNetplay) {
+    if ($LinuxPads.Count -or $DosPads.Count) { throw '-SecureNetplay uses Windows clients' }
+    if (!$NetplayCertificate -or !$NetplayPrivateKey -or !$NetplayCA) {
+        throw '-SecureNetplay needs the server certificate, private key, and client CA bundle'
+    }
+    $NetplayCertificate = (Resolve-Path -LiteralPath $NetplayCertificate).Path
+    $NetplayPrivateKey = (Resolve-Path -LiteralPath $NetplayPrivateKey).Path
+    $NetplayCA = (Resolve-Path -LiteralPath $NetplayCA).Path
+}
 $root = New-Item -Type Directory (Join-Path $env:TEMP ("zlinker-input-" + [guid]::NewGuid()))
 $children = @()
 $relays = @()
@@ -215,6 +226,14 @@ try {
     $log=Join-Path $root.FullName 'server.log'
     $serverArgs=if ($LinuxPads.Count) { "--bind 0.0.0.0:$Port" } else { "--bind 127.0.0.1:$Port" }
     if ($Monitor) { $serverArgs+=' --monitor' }
+    if ($SecureNetplay) {
+        $crypto = Join-Path $root.FullName 'crypto.conf'
+        Copy-Item -LiteralPath $NetplayCertificate -Destination (Join-Path $root.FullName 'cert.pem')
+        Copy-Item -LiteralPath $NetplayPrivateKey -Destination (Join-Path $root.FullName 'key.pem')
+        Set-Content -Encoding ASCII -LiteralPath $crypto -Value @(
+            "mode=$($SecureNetplay.ToLowerInvariant())", 'force=true', 'certificate=cert.pem', 'private_key=key.pem')
+        $serverArgs += ' --crypto-config "' + $crypto + '"'
+    }
     if ($ChatMode -and (!$PublicRooms -or $Players -ne 1)) {throw '-ChatMode requires -PublicRooms -Players 1'}
     if ($TransferRom -and !$PublicRooms) {throw '-TransferRom requires a public room'}
     if ($PublicRooms) {
@@ -286,6 +305,13 @@ try {
             Set-Content -Encoding ASCII (Join-Path $dir 'zsnesw.cfg') "SaveDirectory = $($saveDir.FullName)"
             Get-ChildItem -Path $client.DirectoryName -Filter '*.dll' | Copy-Item -Destination $dir.FullName
             Copy-Item -LiteralPath $client.FullName -Destination $dir.FullName
+            if ($SecureNetplay) {
+                $mode = if ($SecureNetplay -eq 'All') { 1 } else { 2 }
+                # Force the chosen mode, verify certificates and use the fixture CA bundle.
+                $settings = "ZNET1 $mode 1 0 1" + (' 0' * 9) + ' 0 0 1'
+                Set-Content -Encoding ASCII -LiteralPath (Join-Path $dir 'ZNET.CFG') -Value $settings
+                Copy-Item -LiteralPath $NetplayCA -Destination (Join-Path $dir 'CACERT.PEM')
+            }
         }
         $dirs+=$saveDir.FullName
         # 8-bit DOS modes and the SDL dummy driver may omit the 64x56 thumbnail.

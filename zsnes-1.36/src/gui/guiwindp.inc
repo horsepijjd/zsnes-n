@@ -5581,6 +5581,10 @@ DisplayGUIAbout:
     je .zero3
     mov byte[GUItextcolor],211
 .zero3
+%ifdef ZSNES_139N
+    DrawGUIButton 11,AboutCryptoX,AboutCryptoY,AboutCryptoRight,AboutCryptoBottom,GUIEncryptionButton,AboutCryptoButton,15,0
+    DrawGUIButton 11,AboutCryptoX,AboutConnectionY,AboutCryptoRight,AboutConnectionBottom,GUIConnectionButton,AboutConnectionButton,0,0
+%endif
 %ifndef __LINUX__
     DrawGUIButton 11,90,50,175,60,GUIGUIAboutText8,65,0,0
 %endif
@@ -5650,6 +5654,179 @@ DisplayGUIAbout:
     GUIDisplayButtonHole 11,178,36,byte[AprilMode],2
 %endif
     ret
+
+%ifdef ZSNES_139N
+EXTSYM NetCryptoLine, NetCryptoValue, NetCryptoMethodHighlight
+
+%macro CryptoDrawText 4
+    movzx eax,byte[GUItextcolor]
+    push eax
+    cmp al,221
+    jb %%normal
+    mov al,223
+    jmp %%shadow
+%%normal
+    sub al,15
+%%shadow
+    mov byte[GUItextcolor],al
+    GUIOuttextwin2 %1,%2+1,%3+1,%4
+    pop eax
+    mov byte[GUItextcolor],al
+    GUIOuttextwin2 %1,%2,%3,%4
+%endmacro
+
+%macro CryptoText 4
+    push dword %3
+    push dword %2
+    call NetCryptoLine
+    add esp,8
+    mov [GUICryptoTextPointer],eax
+    CryptoDrawText %1,8,%4,[GUICryptoTextPointer]
+%endmacro
+
+%macro CryptoValue 2
+    push dword %2
+    push dword %1
+    call NetCryptoValue
+    add esp,8
+    mov [GUICryptoValue],al
+%endmacro
+
+%macro CryptoCheckbox 3
+    CryptoValue 0,%1
+    mov dword[GUITemp],GUIIconDataCheckBoxUC
+    cmp byte[GUICryptoValue],0
+    je %%unchecked
+    mov dword[GUITemp],GUIIconDataCheckBoxC
+%%unchecked
+    GUIDisplayIconWin CryptoWindow,8,%2,[GUITemp]
+    CryptoDrawText CryptoWindow,20,%2+4,%3
+%endmacro
+
+%macro CryptoRadio 4
+    GUIDisplayButtonHole CryptoWindow,%1,%2,byte[GUICryptoValue],%3
+    CryptoDrawText CryptoWindow,%1+11,%2+2,%4
+%endmacro
+
+DisplayCryptoWindow:
+    GUIDrawWindowBox CryptoWindow,GUIEncryptionButton
+    mov byte[GUItextcolor],217
+    cmp byte[GUIWincoladd],0
+    je .colors_ready
+    mov byte[GUItextcolor],211
+.colors_ready
+    CryptoValue 0,0
+    CryptoDrawText CryptoWindow,8,20,GUICryptoMode
+    CryptoRadio 54,18,0,GUICryptoOff
+    CryptoRadio 104,18,1,GUICryptoAll
+    CryptoRadio 154,18,2,GUICryptoData
+    CryptoCheckbox 1,32,GUICryptoForce
+    CryptoCheckbox 2,44,GUICryptoCustom
+    CryptoCheckbox 3,56,GUICryptoVerify
+    DrawGUIButton CryptoWindow,8,CryptoAlgorithmsY,148,CryptoAlgorithmsBottom,GUIAlgorithmsButton,CryptoAlgorithmsButton,0,0
+%ifndef __MSDOS__
+    CryptoCheckbox 8,CryptoManagedRootsY,GUICryptoManagedRoots
+%endif
+    CryptoDrawText CryptoWindow,8,CryptoCAHeadingY,GUICryptoCAUpdate
+    CryptoValue 0,4
+    CryptoRadio 8,CryptoCAOptionsY,0,GUICryptoMonthly
+    CryptoRadio 81,CryptoCAOptionsY,1,GUICryptoWeekly
+    CryptoRadio 150,CryptoCAOptionsY,2,GUICryptoManual
+    DrawGUIButton CryptoWindow,8,CryptoDownloadY,135,CryptoDownloadBottom,GUICABundleButton,CryptoDownloadButton,0,0
+    CryptoText CryptoWindow,0,6,CryptoDownloadBottom+5
+%ifdef __MSDOS__
+    CryptoCheckbox 8,148,GUICryptoWarmup
+    CryptoText CryptoWindow,0,7,162
+%endif
+    ret
+
+DisplayConnectionWindow:
+    GUIDrawWindowBox ConnectionWindow,GUIConnectionButton
+    mov byte[GUItextcolor],211
+    %assign row 0
+    %rep 4
+        CryptoText ConnectionWindow,2,row,18+row*11
+        %assign row row+1
+    %endrep
+    ret
+
+%macro CryptoMethodText 2
+    push dword %1
+    call NetCryptoMethodHighlight
+    add esp,4
+    test eax,eax
+    jz %%software
+    or byte[GUICryptoHighlights],al
+    mov byte[GUItextcolor],221
+%%software
+    CryptoText AlgorithmsWindow,1,%1,%2+2
+    mov byte[GUItextcolor],211
+%endmacro
+
+DisplayAlgorithmsWindow:
+    GUIDrawWindowBox AlgorithmsWindow,GUIAlgorithmsButton
+    mov byte[GUItextcolor],217
+    CryptoDrawText AlgorithmsWindow,8,16,GUICryptoKeyExchange
+    CryptoDrawText AlgorithmsWindow,8,CryptoCipherY-10,GUICryptoCiphers
+    mov byte[GUItextcolor],211
+    CryptoDrawText AlgorithmsWindow,CryptoAllowX-11,16,GUICryptoAllow
+    CryptoDrawText AlgorithmsWindow,CryptoPreferX-14,16,GUICryptoPrefer
+    CryptoDrawText AlgorithmsWindow,CryptoDisallowX-20,16,GUICryptoDisallow
+    mov byte[GUICryptoHighlights],0
+    %assign row 0
+    %assign crypto_row_y CryptoAlgorithmY
+    %rep 9
+        %if row == CryptoCipherFirst
+            %assign crypto_row_y crypto_row_y+CryptoCipherGap
+        %endif
+        CryptoMethodText row,crypto_row_y
+        CryptoValue 1,row
+        GUIDisplayButtonHole AlgorithmsWindow,CryptoAllowX,crypto_row_y,byte[GUICryptoValue],0
+        GUIDisplayButtonHole AlgorithmsWindow,CryptoPreferX,crypto_row_y,byte[GUICryptoValue],1
+        GUIDisplayButtonHole AlgorithmsWindow,CryptoDisallowX,crypto_row_y,byte[GUICryptoValue],2
+        %assign row row+1
+        %assign crypto_row_y crypto_row_y+CryptoAlgorithmStep
+    %endrep
+    mov byte[GUItextcolor],221
+    test byte[GUICryptoHighlights],2   ; AES-NI is available in addition to hybrid ML-KEM
+    jz .hybrid
+    CryptoDrawText AlgorithmsWindow,8,155,GUICryptoAESNI
+    ret
+.hybrid
+    CryptoDrawText AlgorithmsWindow,8,155,GUICryptoHybrid
+    ret
+
+GUICryptoTextPointer dd 0
+GUICryptoValue db 0
+GUICryptoHighlights db 0
+GUIEncryptionButton db 'ENCRYPTION',0
+GUIConnectionButton db 'CONNECTION INFO',0
+GUIAlgorithmsButton db 'KEY EXCHANGE / CIPHERS',0
+GUICryptoMode db 'MODE',0
+GUICryptoOff db 'OFF',0
+GUICryptoAll db 'ALL',0
+GUICryptoData db 'DATA',0
+GUICryptoForce db 'FORCE ENCRYPTION',0
+GUICryptoCustom db 'USE ZSNES.PEM',0
+GUICryptoVerify db 'VERIFY CERTIFICATES',0
+GUICryptoKeyExchange db 'KEY EXCHANGE',0
+GUICryptoCiphers db 'CIPHERS',0
+GUICryptoAllow db 'ALLOW',0
+GUICryptoPrefer db 'PREFER',0
+GUICryptoDisallow db 'DISALLOW',0
+GUICryptoAESNI db 'GREEN = HYBRID ML-KEM OR AES-NI',0
+GUICryptoHybrid db 'GREEN = HYBRID ML-KEM',0
+GUICryptoCAUpdate db 'CA UPDATE',0
+GUICryptoMonthly db 'MONTHLY',0
+GUICryptoWeekly db 'WEEKLY',0
+GUICryptoManual db 'MANUAL',0
+GUICABundleButton db 'DOWNLOAD CACERT.PEM',0
+%ifdef __MSDOS__
+GUICryptoWarmup db 'REQUIRE RNG WARMUP',0
+%else
+GUICryptoManagedRoots db 'USE CACERT.PEM',0
+%endif
+%endif
 
 GUIGUIAboutText1 db 'ZSNES V',ZVERSION,0
 GUIGUIAboutText2 db 'CODED BY :  ',0

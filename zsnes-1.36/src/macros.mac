@@ -20,7 +20,9 @@ bits 32
 section .text
 ; Zsnes required macros
 
-%ifdef ZSNES_138N
+%ifdef ZSNES_139N
+%define ZVERSION '1.39n'
+%elifdef ZSNES_138N
 %define ZVERSION '1.38n'
 %elifdef ZSNES_137N
 %define ZVERSION '1.37'

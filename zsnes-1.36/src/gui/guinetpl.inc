@@ -602,7 +602,11 @@ ProcessModem:
     call RemoteSendChar
     mov al,[welcome+9]
     call RemoteSendChar
+%ifdef ZSNES_139N
+    mov al,'8'                  ; 1.39N retains the 1.38N netplay wire version.
+%else
     mov al,[welcome+10]
+%endif
     call RemoteSendChar
     mov al,[welcome+11]
     call RemoteSendChar
@@ -696,7 +700,11 @@ ProcessModem:
 .nocheck5
     cmp byte[IDCheckPos],5
     jne .nocheck6
+%ifdef ZSNES_139N
+    cmp dl,'8'
+%else
     cmp dl,[welcome+10]
+%endif
     jne .invversion
     mov byte[IDCheckPos],6
     ret
@@ -1893,6 +1901,18 @@ ProcessRemoteCommand:
 .nosendstcheck
     cmp al,1
     je near .finsend
+%ifdef PUBLIC_SELECTOR
+%ifdef ZSNES_139N
+    cmp al,10
+    jne .begincommand
+    ; CartSelect can send the encryption policy using the same packet buffer.
+    push dword FileNameMod
+    call CartSelect
+    add esp,4
+    mov al,[RemoteCommand]
+.begincommand
+%endif
+%endif
     call PreparePacket
     call RemoteSendChar
 .nosend
@@ -2097,9 +2117,11 @@ ProcessRemoteCommand:
     cmp al,10
     jne .nosendfn
 %ifdef PUBLIC_SELECTOR
+%ifndef ZSNES_139N
     push dword FileNameMod
     call CartSelect
     add esp,4
+%endif
 %endif
     xor ebx,ebx
 .next3

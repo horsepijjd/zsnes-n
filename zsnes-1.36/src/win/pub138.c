@@ -1,5 +1,5 @@
 /* The emulator thread owns the public lobby and directory controls. */
-#include "net_platform.h"
+#include "netplat.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -132,6 +132,12 @@ SOCKET PublicConnectSocket(const char *host, unsigned port, int udp) {
         sock = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (sock == INVALID_SOCKET)
             continue;
+#if defined(__DJGPP__) && defined(ZSNES_139N)
+        if (udp && NetBindDatagrams(sock, a->ai_family)) {
+            NetClose(&sock);
+            continue;
+        }
+#endif
         if (!connect(sock, a->ai_addr, (NetAddrLen)a->ai_addrlen))
             break;
         closesocket(sock);

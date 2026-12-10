@@ -26,7 +26,7 @@ repo=$bundle/ZSNES-N
 zlinker=$bundle/zlinker-rs
 directory=$bundle/ZBattle-II
 
-for version in 137 138; do
+for version in 137 138 139; do
     sh "$repo/zsnes-1.37N/build-linux.sh" "$version"
 done
 sh "$repo/zsnes-1.37N/build-test-input.sh"

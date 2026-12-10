@@ -3,14 +3,15 @@
 # multiplayer harness, and the IPX, dial-up modem and null-modem links. Needs the MinGW DOSBox-X
 # build (slirp networking) and the Windows clients for mixed games.
 param([string]$Dir = $PSScriptRoot,
-      [ValidateSet('137','138','both')][string]$Release = 'both',
+      [ValidateSet('137','138','139','both')][string]$Release = 'both',
       [string]$DosBoxExe,
       [string]$PacketDriver,
       [string]$ScreenshotDir,
       [string]$Client137 = "$PSScriptRoot/zsnes137n.exe",
       [string]$Client138 = "$PSScriptRoot/../zsnes-1.38N/zsnes138n.exe",
       [string]$ServerExe = "$PSScriptRoot/../../zlinker-rs/target/release/zlinker-private.exe",
-      [string]$PublicServerExe = "$PSScriptRoot/../../zlinker-rs/target/release/zlinker-rs.exe")
+      [string]$PublicServerExe = "$PSScriptRoot/../../zlinker-rs/target/release/zlinker-rs.exe",
+      [string]$Client139 = "$PSScriptRoot/../zsnes-1.39N/zsnes139n.exe")
 $ErrorActionPreference = 'Stop'
 $harness = "$PSScriptRoot/../zsnes-1.36N/test-three-player.ps1"
 $legacy = "$PSScriptRoot/test-dos-legacy.ps1"
@@ -40,7 +41,11 @@ foreach ($r in $releases) {
     $plain = Join-Path $Dir "zs${r}dos.exe"
     $cwsd = Join-Path $Dir "zs${r}cw.exe"
     $pmode = Join-Path $Dir "zs${r}pm.exe"
-    $windows = if ($r -eq '137') { $Client137 } else { $Client138 }
+    $windows = switch ($r) {
+        '137' { $Client137 }
+        '138' { $Client138 }
+        '139' { $Client139 }
+    }
     $common = @{ ServerExe = $ServerExe; ClientExe = $windows; PacketDriver = $PacketDriver }
     function Case([string]$name, [hashtable]$extra) {
         $arguments = $common.Clone()
@@ -63,8 +68,11 @@ foreach ($r in $releases) {
     Case 'SRAM from P2, no rollback, delay 8' @{ Players=2; SramSource='P2'; DisableRollback=$true; Latency=8; DosPads=@(1); DosClientExe=$cwsd }
     Case 'Macro and DOS movie, Windows playback' @{ Players=2; Macro=$true; RecordMovie=$true; DosPads=@(0); DosClientExe=$cwsd }
     Case 'Five players with multitap' @{ Players=5; Transport='Mixed'; DosPads=@(1,3); DosClientExe=$cwsd }
-    if ($r -eq '138') {
+    if ($r -in '138','139') {
         $public = @{ ServerExe = $PublicServerExe; PublicRooms = $true }
+        if ($r -eq '139') {
+            Case 'Public ZIP-ROM room, two DOS players' (@{ Players=2; Transport='Mixed'; ZipRom=$true; RecordMovie=$true; DosPads=@(0,1); DosClientExe=$cwsd } + $public)
+        }
         Case 'Public room, individual delay' (@{ Players=3; Transport='Mixed'; IndividualDelay=$true; DosPads=@(0,2); DosClientExe=$cwsd } + $public)
         Case 'Public room ROM transfer to DOS' (@{ Players=2; TransferRom=$true; DosPads=@(1); DosClientExe=$cwsd } + $public)
         Case 'Public room ROM transfer from DOS' (@{ Players=2; TransferRom=$true; DosPads=@(0); DosClientExe=$cwsd } + $public)

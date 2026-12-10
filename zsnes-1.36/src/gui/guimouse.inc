@@ -734,6 +734,37 @@ ProcessMouseButtons:
     popad
 .nogameinfoback
 %endif
+%ifdef ZSNES_139N
+EXTSYM NetCryptoSelect
+    cmp byte[GUICBHold],AboutCryptoButton
+    jne .noencryption
+    mov ebx,CryptoWindow
+    call OpenCryptoWindow
+    jmp .nohomepage
+.noencryption
+    cmp byte[GUICBHold],AboutConnectionButton
+    jne .noconnection
+    mov ebx,ConnectionWindow
+    call OpenCryptoWindow
+    jmp .nohomepage
+.noconnection
+    cmp byte[GUICBHold],CryptoAlgorithmsButton
+    jne .noalgorithms
+    mov ebx,AlgorithmsWindow
+    call OpenCryptoWindow
+    jmp .nohomepage
+.noalgorithms
+    cmp byte[GUICBHold],CryptoDownloadButton
+    jne .nocadownload
+    pushad
+    push dword 0
+    push dword 5
+    push dword 0
+    call NetCryptoSelect
+    add esp,12
+    popad
+.nocadownload
+%endif
     cmp byte[GUICBHold],27
     jne .noinit
     cmp byte[CNetType],20
@@ -1069,6 +1100,12 @@ GUIWinClicked:
     je near DisplayGUIComboClick
     cmp ebx,17
     je near DisplayGUIAddOnClick
+%ifdef ZSNES_139N
+    cmp ebx,CryptoWindow
+    je near DisplayCryptoClick
+    cmp ebx,AlgorithmsWindow
+    je near DisplayAlgorithmsClick
+%endif
     ret
 
 %macro GUIClickCButton 3
@@ -3146,6 +3183,10 @@ DisplayGUIOptnsClick:
     ret
 
 DisplayGUIAboutClick:
+%ifdef ZSNES_139N
+    GUIPHoldbutton AboutCryptoX,AboutCryptoY,AboutCryptoRight,AboutCryptoBottom,AboutCryptoButton
+    GUIPHoldbutton AboutCryptoX,AboutConnectionY,AboutCryptoRight,AboutConnectionBottom,AboutConnectionButton
+%endif
 %ifdef PUBLIC_SELECTOR
     GUIPButtonHole 157,63,byte[RomTransfer],1
     GUIPButtonHole 177,63,byte[RomTransfer],0
@@ -3177,6 +3218,121 @@ DisplayGUIAboutClick:
 %endif
 ;.nowin32
     ret
+
+%ifdef ZSNES_139N
+
+; Apply an option when a control or its adjacent label is clicked.
+%macro CryptoOptionClick 5
+    cmp eax,%1
+    jl %%outside
+    cmp eax,%2
+    jg %%outside
+    cmp edx,%3
+    jl %%outside
+    cmp edx,%3+8
+    jg %%outside
+    push dword %5
+    push dword %4
+    push dword 0
+    call NetCryptoSelect
+    add esp,12
+    ret
+%%outside
+%endmacro
+
+DisplayCryptoClick:
+    CryptoOptionClick 54,84,18,0,0
+    CryptoOptionClick 104,134,18,0,1
+    CryptoOptionClick 154,189,18,0,2
+    CryptoOptionClick 8,115,32,1,-1
+    CryptoOptionClick 8,98,44,2,-1
+    CryptoOptionClick 8,134,56,3,-1
+    GUIPHoldbutton 8,CryptoAlgorithmsY,148,CryptoAlgorithmsBottom,CryptoAlgorithmsButton
+%ifndef __MSDOS__
+    CryptoOptionClick 8,158,CryptoManagedRootsY,8,-1
+%endif
+    CryptoOptionClick 8,62,CryptoCAOptionsY,4,0
+    CryptoOptionClick 81,129,CryptoCAOptionsY,4,1
+    CryptoOptionClick 150,198,CryptoCAOptionsY,4,2
+    GUIPHoldbutton 8,CryptoDownloadY,135,CryptoDownloadBottom,CryptoDownloadButton
+%ifdef __MSDOS__
+    CryptoOptionClick 8,130,148,8,-1
+%endif
+    ret
+
+%macro CryptoPolicyClick 2
+    cmp eax,%1
+    jl %%outside
+    cmp eax,%1+6
+    jg %%outside
+    push dword %2
+    jmp .apply
+%%outside
+%endmacro
+
+DisplayAlgorithmsClick:
+    sub edx,CryptoAlgorithmY
+    js .done
+    cmp edx,CryptoCipherFirst*CryptoAlgorithmStep
+    jb .row
+    cmp edx,CryptoCipherY-CryptoAlgorithmY
+    jb .done
+    sub edx,CryptoCipherGap
+.row
+    cmp edx,9*CryptoAlgorithmStep
+    jae .done
+    mov ecx,eax
+    mov eax,edx
+    xor edx,edx
+    mov ebx,CryptoAlgorithmStep
+    div ebx
+    cmp edx,6
+    ja .done
+    mov ebx,eax
+    mov eax,ecx
+    CryptoPolicyClick CryptoAllowX,0
+    CryptoPolicyClick CryptoPreferX,1
+    CryptoPolicyClick CryptoDisallowX,2
+    ret
+.apply
+    push ebx
+    push dword 1
+    call NetCryptoSelect
+    add esp,12
+.done
+    ret
+
+OpenCryptoWindow:
+    movzx ecx,byte[GUIwinptr]
+    xor eax,eax
+    cmp byte[GUIwinactiv+ebx],1
+    je .raise
+    mov eax,[GUIwinposxo+ebx*4]
+    mov [GUIwinposx+ebx*4],eax
+    mov eax,[GUIwinposyo+ebx*4]
+    mov [GUIwinposy+ebx*4],eax
+    mov [GUIwinorder+ecx],bl
+    mov byte[GUIwinactiv+ebx],1
+    inc byte[GUIwinptr]
+    ret
+.raise
+    cmp [GUIwinorder+eax],bl
+    je .shift
+    inc eax
+    cmp eax,ecx
+    jb .raise
+    ret
+.shift
+    inc eax
+    cmp eax,ecx
+    jae .top
+    mov dl,[GUIwinorder+eax]
+    mov [GUIwinorder+eax-1],dl
+    jmp .shift
+.top
+    mov [GUIwinorder+ecx-1],bl
+    ret
+%endif
 
 %macro ComboBoxProc 5
     cmp eax,%1

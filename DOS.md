@@ -1,12 +1,14 @@
 # ZSNES-N for DOS
 
-ZSNES 1.37N and 1.38N support TCP and UDP netplay through ZLinker, as well as IPX, dial-up modem and null modem. DOS Internet netplay works with the Windows and SDL clients. The 1.38N DOS client also supports the public lobby, ROM transfer and `zsnes://` links passed on its command line.
+ZSNES 1.37N through 1.39N support TCP and UDP netplay through ZLinker, as well as IPX, dial-up modem and null modem. DOS Internet netplay works with the Windows and SDL clients. Version 1.38N adds the public lobby, ROM transfer and `zsnes://` links passed on the command line. Version 1.39N adds encrypted netplay and the managed CA bundle. [1.39N guide](zsnes-1.39N/README.md)
 
 | DOS executable | DPMI host |
 | --- | --- |
-| `zs137dos.exe` or `zs138dos.exe` | Use an existing host or put `CWSDPMI.EXE` beside the program |
-| `zs137cw.exe` or `zs138cw.exe` | Includes the CWSDPMI stub |
-| `zs137pm.exe` or `zs138pm.exe` | Includes the PMODE/DJ stub |
+| `zs137dos.exe`, `zs138dos.exe`, `zs139dos.exe` | Use an existing host or put `CWSDPMI.EXE` beside the program |
+| `zs137cw.exe`, `zs138cw.exe`, `zs139cw.exe` | Includes the CWSDPMI stub |
+| `zs137pm.exe`, `zs138pm.exe`, `zs139pm.exe` | Includes the PMODE/DJ stub |
+
+Set `memsize=64` in DOSBox-X for the 1.39N PMODE/DJ build. The 1.39N CWSDPMI variant and plain executable with CWSDPMI were verified with 16 MiB of guest RAM.
 
 ## Build and package
 
@@ -28,10 +30,11 @@ $inputs = @{
 }
 .\zsnes-1.37N\build-dos.ps1 @inputs -Release 137 -OutputPath build\dos\zs137dos.exe
 .\zsnes-1.37N\build-dos.ps1 @inputs -Release 138 -OutputPath build\dos\zs138dos.exe
+.\zsnes-1.37N\build-dos.ps1 @inputs -Release 139 -OutputPath build\dos\zs139dos.exe
 python -B package-release.py dos-x86
 ```
 
-The packager writes the six executables, documentation, Git revision and SHA-256 file to `build/dos-packages/`. The ZSNES-N source archive includes the DOS port and test scripts. The executable ZIP is for local testing until redistribution terms for the linked Watt-32 and legacy IPX inputs are confirmed.
+For 1.39N, initialize `third_party/wolfssl` and `third_party/curl` and install CMake and Python 3. The packager writes the nine executables, documentation, dependency revisions and SHA-256 file to `build/dos-packages/`. The ZSNES-N source archive includes the DOS port and test scripts. The executable ZIP is for local testing until redistribution terms for the linked Watt-32 and legacy IPX inputs are confirmed.
 
 ## Connect
 
@@ -50,6 +53,8 @@ Use the **IPX** and **Modem** menus for those transports. Command-line options i
 ## Test with DOSBox-X
 
 Use a MinGW build of DOSBox-X with slirp networking and supply `NE2000.COM` for the Internet cases. Place `CWSDPMI.EXE` beside the plain builds. Build the Windows clients and build both servers with `cargo build --release --locked` in the sibling `zlinker-rs` checkout. To use builds in other directories, pass `-Client137`, `-Client138`, `-ServerExe` or `-PublicServerExe`.
+
+Pass `-Release 139` and, if needed, `-Client139` to exercise the 1.39N builds, including ZIP-ROM room creation and mixed TCP/UDP play between two DOS guests.
 
 ```powershell
 $dosbox = 'C:\dos-tools\dosbox-x\dosbox-x.exe'

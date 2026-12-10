@@ -1,10 +1,10 @@
 # ZSNES-N
 
-32-bit x86 ZSNES with enhanced netplay and cartridge support. See the [1.37N guide](zsnes-1.37N/README.md) and [1.38N guide](zsnes-1.38N/README.md) for features and build commands. [License](LICENSE) · [Upstream authors](zsnes-1.36/authors.txt)
+32-bit x86 ZSNES with enhanced netplay and cartridge support. See the version guides for features and build commands. [1.39N](zsnes-1.39N/README.md) · [1.38N](zsnes-1.38N/README.md) · [1.37N](zsnes-1.37N/README.md) · [License](LICENSE) · [Upstream authors](zsnes-1.36/authors.txt)
 
-The Windows archives include separate 1.37N and 1.38N executables. Extract the version you want to a writable directory, then open its executable. ZLinker hosts ZSNES rooms, and the Rust ZBattle II directory lists ZSNES and VirtuaNES-K games. The 1.38N Windows archive also includes the optional `zsnes://` link registration script.
+The current Windows and Linux archives include separate 1.37N, 1.38N, and 1.39N executables. The Windows VC6 archive includes 1.37N and 1.38N. Extract the version you want to a writable directory, then open its executable. ZLinker hosts ZSNES rooms, and the Rust ZBattle II directory lists ZSNES and VirtuaNES-K games. The Windows archives also include the optional `zsnes://` link registration script for 1.38N.
 
-The source release includes DOS build scripts for 1.37N and 1.38N, DOSBox-X tests, and instructions for using Internet, IPX and modem netplay. See the [DOS guide](DOS.md) for the external build inputs and local ZIP packaging.
+The source release includes DOS build scripts for 1.37N through 1.39N, DOSBox-X tests, and instructions for using Internet, IPX and modem netplay. [DOS build inputs and local ZIP packaging](DOS.md)
 
 ## Screenshots
 

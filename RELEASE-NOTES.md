@@ -1,4 +1,13 @@
-# ZSNES-N v1.38N
+# ZSNES-N v1.39N
+
+- Use TLS 1.3 for TCP netplay or DTLS 1.3 for UDP netplay, with configurable cipher suites and hybrid key exchange.
+- Send the encryption policy before the ROM-load command when creating or loading a public room.
+- Use the managed CA bundle on DOS, as a fallback on Windows, or by selection on Windows and Linux. The Windows and Linux clients download CA updates automatically only when **Use CACERT.PEM** is enabled.
+- The current Windows, DOS, and Linux packages also include 1.37N and 1.38N. The VC6 package remains at v1.38N.
+
+See the [1.39N guide](zsnes-1.39N/README.md) for configuration and build instructions.
+
+## v1.38N
 
 - Use the public ZLinker room selector, TCP and UDP netplay, and the merged ZBattle II directory. ZBattle II listings in the emulator are scoped to ZSNES.
 - Browse server and waiting-game details, open `zsnes://` links, and follow cartridge transfers in a separate progress dialog.

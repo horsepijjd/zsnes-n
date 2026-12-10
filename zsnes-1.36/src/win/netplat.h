@@ -70,6 +70,21 @@ typedef unsigned int NetMillis;
 /* Watt-32 sockets are not DJGPP file descriptors for libc select(). */
 #define select select_s
 
+#ifdef ZSNES_139N
+/* Binding to the wildcard address enables Watt-32's datagram queue.
+   An implicitly bound socket holds one datagram, so DTLS flights can be lost. */
+static int NetBindDatagrams(SOCKET socket, int family)
+{
+    if (family == AF_INET) {
+        struct sockaddr_in address;
+        memset(&address, 0, sizeof address);
+        address.sin_family = AF_INET;
+        return bind(socket, (struct sockaddr *)&address, sizeof address);
+    }
+    return 0;
+}
+#endif
+
 int NetStartup(void);
 static void NetCleanup(void) {}
 static int NetSocketError(void) { return errno; }

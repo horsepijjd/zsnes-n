@@ -69,8 +69,10 @@ prepare_client() {
 
 client137=${ZSNES137_CLIENT:-$repo/zsnes-1.37N/zsnes137n-linux}
 client138=${ZSNES138_CLIENT:-$repo/zsnes-1.38N/zsnes138n-linux}
+client139=${ZSNES139_CLIENT:-$repo/zsnes-1.39N/zsnes139n-linux}
 prepare_client "$client137" 137 "${ZSNES137_CLIENT:-}"
 prepare_client "$client138" 138 "${ZSNES138_CLIENT:-}"
+prepare_client "$client139" 139 "${ZSNES139_CLIENT:-}"
 
 if ! $emulator_only; then
     if [ ! -x "$server" ]; then
@@ -91,7 +93,7 @@ if ! $emulator_only; then
     fi
 fi
 
-export ZSNES137_CLIENT="$client137" ZSNES138_CLIENT="$client138"
+export ZSNES137_CLIENT="$client137" ZSNES138_CLIENT="$client138" ZSNES139_CLIENT="$client139"
 export ZLINKER_RS_DIR="$zlinker" ZLINKER_SERVER="$server" ZBATTLE_II_DIR="$directory"
 export ZBATTLE_II_SERVER="$directory_server"
 export ZSNES_SCREENSHOTS="${ZSNES_SCREENSHOTS:-$here/screenshots}"

@@ -1,6 +1,9 @@
 /* Reliable, pull-driven cartridge delivery. A peer can only request the cartridge
    selected in the local file chooser. Received cartridges never acquire a disk handle. */
-#include "net_platform.h"
+#include "netplat.h"
+#ifdef ZSNES_139N
+#include "netcrypt.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -177,6 +180,9 @@ void CartCaps(void) {
     capable=1;
     last_pref=caps[1];
     CartSend(caps,sizeof(caps));
+#ifdef ZSNES_139N
+    if (PublicConnected) NetCryptoAdvertise();
+#endif
     if (PublicConnected) CartSend(&checkpoint,1);
     if (PublicConnected && ClientPlayed) CartSend(&played,1);
 }

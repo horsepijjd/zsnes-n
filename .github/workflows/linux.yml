@@ -13,13 +13,17 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib nasm libsdl1.2-dev:i386 libx11-dev:i386
-      - run: sh test-linux.sh --emulator-only
+          sudo apt-get install -y gcc-multilib nasm cmake libsdl1.2-dev:i386 libx11-dev:i386 \
+            ca-certificates openssl python3 xdotool x11-apps imagemagick xvfb xauth
+      - name: Test the native client and 1.39N crypto transports
+        run: sh test-linux.sh --emulator-only
+      - name: Test SDL window startup
+        run: sh test-linux.sh --emulator-only --gui
       - name: Package Linux release candidate
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N'
         run: python3 -B package-release.py linux-i386
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N'
         with:
           name: zsnes-n-linux-i386
           path: dist/*

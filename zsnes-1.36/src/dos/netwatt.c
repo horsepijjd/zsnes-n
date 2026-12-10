@@ -1,6 +1,6 @@
 /* Watt-32 start-up for the DOS internet netplay client. The packet driver and
    addresses come from WATTCP.CFG, optionally overridden in the Internet window. */
-#include "../win/net_platform.h"
+#include "../win/netplat.h"
 #include <dpmi.h>
 #include <stdlib.h>
 #include <stdio.h>

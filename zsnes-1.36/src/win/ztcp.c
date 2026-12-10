@@ -81,7 +81,7 @@
 //   In-game chat will be moved to a separate packet in TCP/IP
 
 #include <stdio.h>
-#include "net_platform.h"
+#include "netplat.h"
 
 #ifdef NET_POSIX
 typedef unsigned int UINT;
@@ -103,6 +103,17 @@ extern SOCKET PublicConnectSocket(const char *, unsigned, int);
 extern unsigned char PublicReason[];
 static int connected_udp, host_shared_port, direct_accepted;
 extern SOCKET DirectTake(void);
+#ifdef ZSNES_139N
+#include "netcrypt.h"
+extern SOCKET DirectTakeListener(void);
+#define send NetCryptoWrite
+#define recv NetCryptoRead
+static void close_game_socket(SOCKET *socket) {
+   NetCryptoClose(*socket);
+   NetClose(socket);
+}
+#define NetClose close_game_socket
+#endif
 static int public_sendto(SOCKET s,const void *p,int n,int flags,const struct sockaddr *to,int size) {
    return connected_udp ? send(s,p,n,flags) : sendto(s,p,n,flags,to,size);
 }
@@ -295,6 +306,12 @@ int ConnectServer(char *servername, unsigned int port)
       SOCKET remote=DirectTake();
       if (remote==INVALID_SOCKET) remote=PublicConnectSocket(servername,port,UDPConfig);
       if (remote!=INVALID_SOCKET) {
+#ifdef ZSNES_139N
+         if (!NetCryptoStart(remote,UDPConfig,0,servername,INVALID_SOCKET)) {
+            NetClose(&remote);
+            return -3;
+         }
+#endif
          UDPEnable=UDPConfig;
          if (!UDPEnable) {gamesocket=remote; return 0;}
          connected_udp=1;
@@ -304,6 +321,9 @@ int ConnectServer(char *servername, unsigned int port)
          blah[0]=1; blah[1]='N';
          return SendData(2,blah);
       }
+#ifdef ZSNES_139N
+      if (NetCryptoMode()!=NET_CRYPTO_OFF) return -3;
+#endif
    }
 #endif
    /* get host and verify if it is valid */
@@ -532,6 +552,15 @@ int StartServerCycle(unsigned short port)
    {
       SOCKET peer=DirectTake();
       if (peer!=INVALID_SOCKET) {
+#ifdef ZSNES_139N
+         SOCKET listener=DirectTakeListener();
+         int secured=NetCryptoStart(peer,UDPConfig,1,NULL,listener);
+         NetClose(&listener);
+         if (!secured) {
+            NetClose(&peer);
+            return -3;
+         }
+#endif
          UDPEnable=UDPConfig;
          if (!UDPEnable) {gamesocket=peer;direct_accepted=1;return 0;}
          connected_udp=1;
@@ -668,6 +697,12 @@ int acceptzuser()
 
 //   GetUDPStatus();
 
+#ifdef ZSNES_139N
+   if (!NetCryptoStart(gamesocket,0,1,NULL,serversocket)) {
+      NetClose(&gamesocket);
+      return -1;
+   }
+#endif
    return(0);
 }
 
@@ -682,6 +717,36 @@ int ServerCheckNewClient()
 #endif
         if (UDPEnable)
         {
+#ifdef ZSNES_139N
+          if (!connected_udp && NetCryptoMode()!=NET_CRYPTO_OFF) {
+            unsigned char header[2080];
+            struct sockaddr_storage source;
+            NetAddrLen size=sizeof(source);
+            fd_set readable;
+            struct timeval now={0,0};
+            FD_ZERO(&readable);
+            FD_SET(userversocket,&readable);
+            if (select(userversocket+1,&readable,NULL,NULL,&now)<=0) return 0;
+            r=recvfrom(userversocket,(char *)header,sizeof(header),MSG_PEEK,
+                       (struct sockaddr *)&source,&size);
+            if (r>=3 && header[0]==22 && header[1]==254 && header[2]==253) {
+               if (connect(userversocket,(struct sockaddr *)&source,size) ||
+                   !NetCryptoStart(userversocket,1,1,NULL,INVALID_SOCKET)) {
+                  CloseUdp();
+                  return StartServerCycle((unsigned short)portval) ? -1 : 0;
+               }
+               connected_udp=1;
+               if (source.ss_family==AF_INET) {
+                   userveraddress=*(struct sockaddr_in *)&source;
+                   ugameaddress=userveraddress;
+               }
+            } else if (NetCryptoForced()) {
+               recvfrom(userversocket,(char *)header,sizeof(header),0,
+                        (struct sockaddr *)&source,&size);
+               return 0;
+            }
+          }
+#endif
           r=GetData(256,blah);
           if (r == -1) return(-1);
           if (r > 0){
@@ -1150,6 +1215,9 @@ char SendBufferSize[256];*/
 
    /* send data with the socket */
 #ifdef ZSNES_136N
+#ifdef ZSNES_139N
+   if (NetCryptoTCPData(gamesocket)) return NetCryptoWriteFrame(dptr,dsize);
+#endif
    return SendData(dsize,dptr);
 #else
    retval = sendto(gamesocket,dptr,dsize,NET_SEND_FLAG,(struct sockaddr *) &ugameaddress,sizeof(struct sockaddr));
@@ -1175,6 +1243,12 @@ int GetLeft()
 {
    int retval;
    int tempsize;
+#ifdef ZSNES_139N
+   if (NetCryptoActive(gamesocket)) {
+      unsigned char pending[2048];
+      return NetCryptoRead(gamesocket,pending,sizeof pending,MSG_PEEK);
+   }
+#endif
 #ifdef __DJGPP__
    retval = ioctlsocket(gamesocket,FIONREAD,(char *)&tempsize);
 #elif defined(__LINUX__)
@@ -1201,6 +1275,12 @@ int GetLeftUDP()
    nto.tv_usec=0; /* return immediately */
 
    if (userversocket==INVALID_SOCKET) return -1;
+#ifdef ZSNES_139N
+   if (NetCryptoActive(userversocket)) {
+      unsigned char pending[1];
+      return NetCryptoRead(userversocket,pending,sizeof pending,MSG_PEEK);
+   }
+#endif
    FD_ZERO(&zrf);
    FD_SET(userversocket,&zrf);
    r=select(userversocket+1,&zrf,0,0,&nto);
@@ -1290,6 +1370,9 @@ int GetData(int dsize,unsigned char *dptr)
       fd_set readable;
       struct timeval now = {0, 0};
       if (gamesocket==INVALID_SOCKET) return -1;
+#ifdef ZSNES_139N
+      if (NetCryptoActive(gamesocket)) return NetCryptoRead(gamesocket,dptr,dsize,0);
+#endif
       FD_ZERO(&readable);
       FD_SET(gamesocket, &readable);
       retval = select(gamesocket+1, &readable, NULL, NULL, &now);

@@ -49,7 +49,7 @@ def gui_font():
 
 def emulator_windows():
     search = subprocess.run(
-        ["xdotool", "search", "--onlyvisible", "--name", "^ZSNES 1[.]3[78]N"],
+        ["xdotool", "search", "--onlyvisible", "--name", "^ZSNES 1[.]3[789]N"],
         stdout=subprocess.PIPE, text=True, timeout=5,
     )
     return set(search.stdout.split())
@@ -188,7 +188,7 @@ def open_window(stack, exe, work, mode, font, evidence, convert, link=None):
 def check_video(args, work, font, convert):
     presets = ((2, "2x", 512, 448), (args.first_integer_mode, "3x", 768, 672))
     failures = []
-    for exe, version in ((args.client137, "137"), (args.client, "138")):
+    for exe, version in ((args.client137, "137"), (args.client, "138"), (args.client139, "139")):
         if exe is None:
             continue
         for mode, scale, width, height in presets:
@@ -211,6 +211,27 @@ def check_video(args, work, font, convert):
                 print(f"PASS {label} at {width}x{height}", flush=True)
     if failures:
         raise AssertionError("SDL video size checks failed\n" + "\n".join(failures))
+
+
+def check_ca_layout(args, work, font, convert):
+    with ExitStack() as stack:
+        window = open_window(stack, args.client139, work, 2, font, args.screenshots, convert)
+        window.click(208, 8)
+        window.click(206, 82)
+        window.click(138, 114)
+        wait_for(lambda: window.matches(38, 121, "USE CACERT.PEM") and
+                 window.matches(26, 135, "CA UPDATE"), "managed CA checkbox above the update controls")
+        window.capture("encryption-ca-layout")
+
+        def saved_selection():
+            config = next(work.rglob("ZNET.CFG"), None)
+            return config.read_text().split()[-1] if config else None
+
+        window.click(28, 122)
+        wait_for(lambda: saved_selection() == "1", "managed CA checkbox enabled")
+        window.click(28, 122)
+        wait_for(lambda: saved_selection() == "0", "managed CA checkbox disabled")
+    print("PASS managed CA checkbox layout and click handling", flush=True)
 
 
 def receive_until(sock, marker):
@@ -355,7 +376,7 @@ def check_netplay(args, work, font, convert):
         roster = LobbyRoster(server)
         observer = stack.enter_context(socket.create_connection(("127.0.0.1", port), timeout=5))
         observer.sendall(b"ID\xde138n\x01FOBS\0")
-        query(observer, b"/CREATE GUI TEST", b"CREATED #0")
+        query(observer, b"/CREATE GUI TEST", b"\x38J\0")
         lobby = f"zsnes://127.0.0.1:{port}"
         with ExitStack() as client:
             previous_users = roster.users()
@@ -414,10 +435,9 @@ def check_netplay(args, work, font, convert):
         # guest takes seat 1.
         host = stack.enter_context(socket.create_connection(("127.0.0.1", port), timeout=5))
         host.sendall(b"ID\xde138n\x01FROMHOST\0")
-        created = query(host, b"/CREATE ROM TEST", b"CREATED #")
-        while not re.search(rb"CREATED #(\d+)\D", created):
-            created += host.recv(8192)
-        room = re.search(rb"CREATED #(\d+)", created).group(1).decode()
+        query(host, b"/CREATE ROM TEST", b"\x38J\0")
+        report = query(host, b"/GAMEINFO 1 N", b" ROM TEST\0")
+        room = re.search(rb"GAME #(\d+) ROM TEST\0", report).group(1).decode()
         with ExitStack() as client:
             previous_users = roster.users()
             window = open_window(client, args.client, work, 2, font, args.screenshots, convert,
@@ -431,6 +451,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=ROOT / "zsnes-1.38N/zsnes138n-linux")
     parser.add_argument("--client137", type=Path, help="also test a prebuilt 1.37N executable")
+    parser.add_argument("--client139", type=Path, help="also test a prebuilt 1.39N executable")
     parser.add_argument("--first-integer-mode", type=int, default=4, help="use 17 if built with OpenGL")
     parser.add_argument("--server", type=Path, help="prebuilt public zlinker-rs binary")
     parser.add_argument("--directory", type=Path, help="ZBattle II directory executable")
@@ -438,16 +459,16 @@ def main():
     args = parser.parse_args()
     if args.directory and not args.server:
         parser.error("--directory requires --server")
-    for name in ("client", "client137", "server", "directory"):
+    for name in ("client", "client137", "client139", "server", "directory"):
         path = getattr(args, name)
         if path:
             if not path.is_file():
                 parser.error("Missing " + name + " file. Select a prebuilt client or server.")
             setattr(args, name, path.resolve())
-    for path, version in ((args.client137, "137"), (args.client, "138")):
+    for path, version in ((args.client137, "137"), (args.client, "138"), (args.client139, "139")):
         if path:
             binary = path.read_bytes()
-            if b"3X INTEGER WIN" not in binary or (version == "138" and b"ROM TRANSFER\0" not in binary):
+            if b"3X INTEGER WIN" not in binary or (version != "137" and b"ROM TRANSFER\0" not in binary):
                 parser.error(f"{path.name} is missing the current Linux GUI fixes. "
                              f"Build it once with sh zsnes-1.37N/build-linux.sh {version}.")
     if not os.environ.get("DISPLAY"):
@@ -470,6 +491,8 @@ def main():
         if args.server:
             check_netplay(args, work, font, convert)
         check_video(args, work, font, convert)
+        if args.client139:
+            check_ca_layout(args, work, font, convert)
 
 
 if __name__ == "__main__":

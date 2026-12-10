@@ -1,9 +1,14 @@
-# Cross-build ZSNES 1.37N or 1.38N for DOS with a Windows-hosted DJGPP toolchain.
+# Cross-build ZSNES-N for DOS with a Windows-hosted DJGPP toolchain.
 param(
     [string]$Djgpp = 'C:\djgpp',
     [string]$Make = 'make',
+    [string]$CMake = 'cmake',
+    [string]$Python = 'python',
+    [switch]$OfflineCA,
+    [switch]$Benchmark,
+    [switch]$CryptoTest,
     [string]$Assembler = 'nasm',
-    [ValidateSet('137','138')][string]$Release = '137',
+    [ValidateSet('137','138','139')][string]$Release = '137',
     [string]$OutputPath,
     [string]$Watt32 = "$PSScriptRoot/../watt32",
     [string]$LegacyObjects = "$PSScriptRoot/../zsnes-1.36/src/obj",
@@ -13,6 +18,8 @@ param(
     [string]$PmodStub = "$PSScriptRoot/../DOS_TESTING_STUFF/pmodedj/BIN/PMODSTUB.EXE"
 )
 $ErrorActionPreference = 'Stop'
+if ($Benchmark -and $Release -ne '139') { throw 'The crypto benchmark requires release 139.' }
+if ($CryptoTest -and $Release -ne '139') { throw 'The crypto test suite requires release 139.' }
 if (!$OutputPath) { $OutputPath = "$PSScriptRoot/../zsnes-1.$($Release.Substring(1))N/zs${Release}dos.exe" }
 $OutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 $stubs = @(@{Stub=$CwsdStub; Suffix='cw'}, @{Stub=$PmodStub; Suffix='pm'})
@@ -52,6 +59,10 @@ $build = New-Item -Type Directory (Join-Path $env:TEMP ('zsnes-dos-' + [guid]::N
 $oldPath = $env:Path
 $oldPrefix = $env:GCC_EXEC_PREFIX
 $oldDjdir = $env:DJDIR
+function Invoke-CryptoTool($program, [string[]]$arguments) {
+    & $program @arguments
+    if ($LASTEXITCODE) { throw "$program failed ($LASTEXITCODE)" }
+}
 Push-Location $build.FullName
 try {
     Copy-Item -LiteralPath $src -Destination src -Recurse
@@ -65,12 +76,76 @@ try {
     $env:Path = "$(Split-Path $asmExe);$Djgpp/bin;$env:DJDIR/bin;$oldPath"
     # Windows PowerShell treats redirected compiler warnings as error records.
     $ErrorActionPreference = 'Continue'
+    $cryptoOptions = @()
+    if ($Release -eq '139') {
+        $wolf = "$deps/wolfssl"
+        $curl = "$deps/curl"
+        if (!(Test-Path -LiteralPath "$wolf/CMakeLists.txt") -or
+            (!$OfflineCA -and !(Test-Path -LiteralPath "$curl/CMakeLists.txt"))) {
+            throw 'Initialize both third_party/wolfssl and third_party/curl for ZSNES 1.39N DOS.'
+        }
+        $stage = Join-Path $build.FullName 'tls'
+        $wolfBuild = Join-Path $build.FullName 'wolfssl'
+        $curlBuild = Join-Path $build.FullName 'curl'
+        $wattInclude = $wattRoot.Replace('\','/') + '/inc'
+        $wolfHeader = $deps.Replace('\','/') + '/dos-wolfssl.h'
+        $crossBin = $Djgpp.Replace('\','/') + "/bin/$prefix"
+        $common = @('-G','MinGW Makefiles',"-DCMAKE_MAKE_PROGRAM=$($makeExe.Replace('\','/'))",'-DCMAKE_SYSTEM_NAME=DOS',
+            '-DDOS=ON','-DCMAKE_SYSTEM_PROCESSOR=i586',"-DCMAKE_C_COMPILER=$crossBin-gcc.exe",
+            "-DCMAKE_ASM_COMPILER=$crossBin-gcc.exe","-DCMAKE_AR=$crossBin-ar.exe",
+            "-DCMAKE_RANLIB=$crossBin-ranlib.exe",'-DCMAKE_BUILD_TYPE=Release')
+        $seed = '-DNO_WRITEV -DCUSTOM_RAND_GENERATE_SEED=DOSNetRandomSeed'
+        Invoke-CryptoTool $CMake ($common + @('-S',$wolf,'-B',$wolfBuild,'-C',"$deps/build-wolfssl.cmake",
+            "-DCMAKE_INSTALL_PREFIX=$stage","-DCMAKE_C_FLAGS=-I$wattInclude -include $wolfHeader -march=i486 -Wno-error=stringop-overread $seed -DSendData=wolfSSL_InternalSendData",
+            '-DWOLFSSL_SYS_CA_CERTS=no','-DWOLFSSL_SINGLE_THREADED=yes','-DWOLFSSL_SESSION_TICKET=yes'))
+        Invoke-CryptoTool $CMake @('--build',$wolfBuild,'--parallel','4')
+        Invoke-CryptoTool $CMake @('--install',$wolfBuild)
+        $wolfLibrary = Get-ChildItem -LiteralPath "$stage/lib" -File |
+            Where-Object { $_.Name -in 'libwolfssl.a','wolfssl.lib' } | Select-Object -First 1
+        if (!$wolfLibrary) { throw 'The DOS wolfSSL static archive is missing.' }
+        $wolfArchive = "../tls/lib/$($wolfLibrary.Name)"
+        $caArgs = @('-B',"$PSScriptRoot/../zsnes-1.39N/mkca.py","$($build.FullName)/rootca.h")
+        if ($OfflineCA) {
+            Invoke-CryptoTool $Python ($caArgs + '--offline')
+            $cryptoOptions = @("CRYPTO_CFLAGS=-I../tls/include -I.. -include $wolfHeader -DZSNES_OFFLINE_CA $seed",
+                "CRYPTO_LIBS=$wolfArchive")
+        } else {
+            $curlDisabled = 'ALTSVC','COOKIES','DICT','DOH','FILE','FTP','GOPHER','HSTS','HTTP_AUTH',
+                'IMAP','IPFS','LDAP','LDAPS','MIME','MQTT','POP3','RTSP','SMTP','TELNET','TFTP','WEBSOCKETS' |
+                ForEach-Object { "-DCURL_DISABLE_$_=ON" }
+            Invoke-CryptoTool $CMake ($common + @('-S',$curl,'-B',$curlBuild,"-DWATT_ROOT=$($wattRoot.Replace('\','/'))",
+                "-DCMAKE_PREFIX_PATH=$stage","-DWOLFSSL_INCLUDE_DIR=$stage/include","-DWOLFSSL_LIBRARY=$($wolfLibrary.FullName.Replace('\','/'))",
+                '-DCMAKE_C_FLAGS=-march=i486','-DHAVE_POLL=OFF',
+                '-DHAVE_FCNTL=OFF','-DHAVE_FCNTL_O_NONBLOCK=OFF','-DHAVE_IOCTL_FIONBIO=ON',
+                '-DCURL_USE_WOLFSSL=ON','-DCURL_USE_OPENSSL=OFF','-DBUILD_SHARED_LIBS=OFF','-DBUILD_STATIC_LIBS=ON',
+                '-DBUILD_CURL_EXE=OFF','-DBUILD_TESTING=OFF','-DCURL_DISABLE_INSTALL=ON','-DHAVE_STRUCT_SOCKADDR_STORAGE=ON',
+                '-DCURL_DISABLE_SOCKETPAIR=ON','-DENABLE_UNIX_SOCKETS=OFF',
+                '-DENABLE_THREADED_RESOLVER=OFF','-DCURL_USE_LIBPSL=OFF','-DCURL_USE_LIBSSH2=OFF',
+                '-DCURL_USE_LIBSSH=OFF','-DCURL_ZLIB=OFF','-DCURL_BROTLI=OFF','-DCURL_ZSTD=OFF','-DUSE_NGHTTP2=OFF') + $curlDisabled)
+            Invoke-CryptoTool $CMake @('--build',$curlBuild,'--parallel','4','--target','libcurl_static')
+            $curlLibrary = Get-ChildItem -LiteralPath "$curlBuild/lib" -File |
+                Where-Object { $_.Name -match '^(lib)?curl.*\.(a|lib)$' } | Select-Object -First 1
+            if (!$curlLibrary) { throw 'The DOS libcurl static archive is missing.' }
+            Invoke-CryptoTool $Python $caArgs
+            $cryptoOptions = @("CRYPTO_CFLAGS=-I../tls/include -I`"$curl/include`" -I.. -include $wolfHeader -DCURL_STATICLIB $seed",
+                "CRYPTO_LIBS=`"$($curlLibrary.FullName.Replace('\','/'))`" $wolfArchive")
+        }
+    }
     New-Item -ItemType Directory ../zlib | Out-Null
     Copy-Item -Path "$deps/zlib/*.c","$deps/zlib/*.h","$deps/zlib-sources.mk" -Destination ../zlib
     # Watt-32 has its own inflate symbols. Prefix the emulator's zlib symbols.
     & $makeExe -j4 -C ../zlib -f "$deps/zlib.mk" "CC=$prefix-gcc" "AR=$prefix-ar" 'CFLAGS=-O2 -march=i486' ZLIB_CPPFLAGS=-DZ_PREFIX
     if ($LASTEXITCODE) { throw "DOS zlib build failed ($LASTEXITCODE)" }
-    & $makeExe -j4 -f makefile.dos "RELEASE=$Release" "CC=$prefix-gcc" "ASM=$(Split-Path $asmExe -Leaf)" BURN_SOURCE=burn137.c "WATT32=$($wattRoot.Replace('\','/'))" ZLIB_DIR=../zlib zsnes.exe
+    $targets = @('zsnes.exe')
+    if ($Benchmark) {
+        Copy-Item -LiteralPath "$PSScriptRoot/../zsnes-1.39N/netbench.c" -Destination netbench.c
+        $targets += 'netbench.exe'
+    }
+    if ($CryptoTest) {
+        Copy-Item -LiteralPath "$PSScriptRoot/../zsnes-1.39N/dostest.c" -Destination dostest.c
+        $targets += 'dostest.exe'
+    }
+    & $makeExe -j4 -f makefile.dos "RELEASE=$Release" "CC=$prefix-gcc" "ASM=$(Split-Path $asmExe -Leaf)" BURN_SOURCE=burn137.c "WATT32=$($wattRoot.Replace('\','/'))" ZLIB_DIR=../zlib @cryptoOptions @targets
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($code) { throw "DOS build failed ($code)" }
@@ -78,6 +153,12 @@ try {
     if ($LASTEXITCODE) { throw 'Could not inspect the linked DOS executable' }
     New-Item -ItemType Directory -Force (Split-Path $OutputPath -Parent) | Out-Null
     Copy-Item -LiteralPath zsnes.exe -Destination $OutputPath -Force
+    if ($Benchmark) {
+        Copy-Item -LiteralPath netbench.exe -Destination (Join-Path (Split-Path $OutputPath -Parent) 'netbench.exe') -Force
+    }
+    if ($CryptoTest) {
+        Copy-Item -LiteralPath dostest.exe -Destination (Join-Path (Split-Path $OutputPath -Parent) 'dostest.exe') -Force
+    }
     # Bind the COFF image to each stub so no separate DPMI host is needed.
     $stubs = @($stubs | Where-Object { $_.Stub })
     if (!$stubs.Count) { return }

@@ -39,8 +39,8 @@ try {
         }
         $objects += $target
     }
-    $replay = Join-Path $obj.FullName 'netreplay.obj'
-    Invoke-Checked cl @('/nologo','/c','/O2','/MT',"/Fo$replay",'win/netreplay.c')
+    $replay = Join-Path $obj.FullName 'netrepl.obj'
+    Invoke-Checked cl @('/nologo','/c','/O2','/MT',"/Fo$replay",'win/netrepl.c')
     $objects += $replay
     $sa1 = Join-Path $obj.FullName 'sa1dma.obj'
     Invoke-Checked cl @('/nologo','/c','/O2','/MT',"/Fo$sa1",'chips/sa1dma.c')

@@ -23,7 +23,7 @@ patch = b'PATCH' + b'\0\0\1\0\1XEOF'
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp)
     exe = tmp / 'reader.exe'
-    sources = [str(root/'tests'/'reader.c'), str(src/'romarchive.c'), str(src/'zpng.c')]
+    sources = [str(root/'tests'/'reader.c'), str(src/'romarch.c'), str(src/'zpng.c')]
     sources += [str(zlib_src / name) for name in zlib_sources]
     compiler = (
         ['cl', '/nologo', '/O2', '/MT', '/D__WIN32__', '/I' + str(zlib_src), '/Fe' + str(exe)]

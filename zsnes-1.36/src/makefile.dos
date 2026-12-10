@@ -68,29 +68,43 @@ CC=gcc
 PP=gpp
 
 
-ifneq ($(filter 137 138,$(RELEASE)),)
-include release137.mk
+ifneq ($(filter 137 138 139,$(RELEASE)),)
+include rel137.mk
 CFLAGS += $(NDEFS) -fcommon -std=gnu89
 ASMFLAGS += -I./ $(NDEFS)
 # NASM's multipass optimizer takes several minutes on this macro-heavy module.
 ifneq ($(findstring nasm,$(notdir $(ASM))),)
 $(VIDEODIR)/newg162.o: ASMFLAGS += -O1
+ifeq ($(RELEASE),139)
+$(GUIDIR)/gui.o: ASMFLAGS += -O1
+endif
 endif
 # Internet netplay over Watt-32. Its BSD headers replace DJGPP's socket
 # headers, so they are visible only to the network objects.
 WATT32 ?= ../../watt32
 NETOBJ = win/ztcp.o dos/netwatt.o
-ifeq ($(RELEASE),138)
-NETOBJ += win/public138.o win/netdirect.o win/netcart.o
+ifneq ($(filter 138 139,$(RELEASE)),)
+NETOBJ += win/pub138.o win/netdir.o win/netcart.o
+endif
+ifeq ($(RELEASE),139)
+NETOBJ += win/netcrypt.o dos/netca.o dos/netrng.o
+win/netcrypt.o dos/netca.o dos/netrng.o: CFLAGS += $(CRYPTO_CFLAGS)
+netbench.o: CFLAGS += -I. -I"$(WATT32)/inc"
+netbench.o: win/netplat.h win/netcrypt.h
+netbench.exe: netbench.o win/netcrypt.o dos/netca.o dos/netrng.o
+	$(CC) -s -o $@ $^ $(LIBS)
+dostest.o: CFLAGS += -I. -I"$(WATT32)/inc" $(CRYPTO_CFLAGS)
+dostest.exe: dostest.o dos/netca.o dos/netrng.o
+	$(CC) -s -o $@ $^ $(LIBS)
 endif
 MAINOBJ += $(NETOBJ)
-LIBS = -L"$(WATT32)/lib" -lwatt -lm -lz
+LIBS = $(CRYPTO_LIBS) -L"$(WATT32)/lib" -lwatt -lm -lz
 ifneq ($(ZLIB_DIR),)
-zip/romarchive.o zip/zpng.o: CFLAGS += -DZ_PREFIX -I"$(ZLIB_DIR)"
+zip/romarch.o zip/zpng.o: CFLAGS += -DZ_PREFIX -I"$(ZLIB_DIR)"
 LIBS := -L"$(ZLIB_DIR)" $(LIBS)
 endif
 $(NETOBJ): CFLAGS += -I"$(WATT32)/inc"
-$(NETOBJ): win/net_platform.h
+$(NETOBJ): win/netplat.h
 # The binary-only IPX object exports its socket number as `socket', which
 # collides with the BSD function. Link a copy with that symbol renamed.
 OBJCOPY ?= $(patsubst %gcc,%objcopy,$(CC))

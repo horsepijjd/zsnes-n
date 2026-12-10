@@ -26,7 +26,7 @@ trap 'rm -rf -- "$work"' EXIT HUP INT TERM
 src=$root/zsnes-1.36/src
 if ! $no_build; then
     "${CC:-cc}" -std=gnu89 -O2 -o "$work/core" \
-        "$root/zsnes-1.37N/tests/core.c" "$src/win/release137.c" \
+        "$root/zsnes-1.37N/tests/core.c" "$src/win/rel137.c" \
         "$src/chips/sa1dma.c" "$src/water.c" "$src/smoke.c" "$src/fixsin.c" \
         "$root/zsnes_1_51/src/effects/burn.c" -lm
     "$work/core"
@@ -34,11 +34,13 @@ if ! $no_build; then
     for release in 137 138; do
         sh "$root/zsnes-1.37N/build-linux.sh" "$release"
     done
+    sh "$root/zsnes-1.37N/build-linux.sh" 139 --crypto-test
 fi
 client137=${ZSNES137_CLIENT:-$root/zsnes-1.37N/zsnes137n-linux}
 client138=${ZSNES138_CLIENT:-$root/zsnes-1.38N/zsnes138n-linux}
+client139=${ZSNES139_CLIENT:-$root/zsnes-1.39N/zsnes139n-linux}
 if $no_build; then
-    for client in "$client137" "$client138"; do
+    for client in "$client137" "$client138" "$client139"; do
         if [ ! -x "$client" ]; then
             echo "Missing prebuilt SDL executable at $client" >&2
             exit 2
@@ -56,7 +58,7 @@ if [ -z "${ZLINKER_RS_DIR:-}" ] && [ -d "$root/zlinker-rs" ]; then zlinker=$root
 if [ -z "${ZBATTLE_II_DIR:-}" ] && [ -d "$root/zbattle-ii" ]; then directory=$root/zbattle-ii; fi
 directory_server=${ZBATTLE_II_SERVER:-$directory/target/release/zbattle-ii}
 if $gui; then
-    set -- --client "$client138" --client137 "$client137" \
+    set -- --client "$client138" --client137 "$client137" --client139 "$client139" \
         --screenshots "${ZSNES_SCREENSHOTS:-$root/screenshots/linux}"
     if ! $emulator_only; then
         set -- "$@" --server "${ZLINKER_SERVER:-$zlinker/target/release/zlinker-rs}" \

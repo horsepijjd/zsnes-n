@@ -1,8 +1,11 @@
 /* Brokered direct sessions reuse the socket that passed the mutual handshake. */
-#include "net_platform.h"
+#include "netplat.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#ifdef ZSNES_139N
+#include "netcrypt.h"
+#endif
 extern unsigned char PublicConnected,PublicSwitchPending,UDPConfig,ClientPlayed;
 extern unsigned TCPIPPortNum;
 extern char TCPIPAddress[];
@@ -11,6 +14,10 @@ extern void CartSend(const unsigned char *,unsigned);
 static SOCKET listener=INVALID_SOCKET, peer=INVALID_SOCKET, handed=INVALID_SOCKET;
 static int host_family,host,udp,port,mode_port,mode_udp,active,ready,ref,connecting,used,sent,confirmed;
 static int mode_known, direct_session;
+#ifdef ZSNES_139N
+static int peer_crypto = -1;
+static SOCKET handed_listener = INVALID_SOCKET;
+#endif
 enum { START_ANY, START_CREATOR, START_NONE };
 static int start_policy;
 static NetMillis create_at,join_at,retry,accepted_at;
@@ -25,7 +32,14 @@ void DirectReset(void) {
     if (handed==INVALID_SOCKET) start_policy=START_ANY;
     if (ref && handed==INVALID_SOCKET) {NetCleanup();ref=0;}
 }
-void DirectCreateIntent(void) {if (PublicConnected && !ClientPlayed) create_at=NetTicks()|1;}
+void DirectCreateIntent(void) {
+    if (PublicConnected && !ClientPlayed) {
+#ifdef ZSNES_139N
+        NetCryptoAdvertise();
+#endif
+        create_at=NetTicks()|1;
+    }
+}
 int DirectAllowsLoad(int remote) {
     return !direct_session || start_policy==START_ANY ||
            (start_policy==START_CREATOR && !!remote!=!!host);
@@ -95,6 +109,10 @@ int DirectView(const char *s) {
     struct sockaddr_storage dst;
     char transport[4],nonce[33],proof[33],ip[64];
     int p,family,len;
+#ifdef ZSNES_139N
+    int crypto = -1;
+    int fields;
+#endif
     if (!PublicConnected || s[0]!='P') return 0;
     if (!strncmp(s,"PM ",3)) {
         mode_known=1;mode_port=0;
@@ -113,19 +131,53 @@ int DirectView(const char *s) {
         if (!open_listener()) {
             NetClose(&listener);report('X',check);
         } else {active=1;report('B',check);}
-    } else if (!strncmp(s,"PA ",3) && active && host && valid(s+3)) {
+    } else if (!strncmp(s,"PA ",3) && active && host) {
+#ifdef ZSNES_139N
+        fields = sscanf(s+3,"%32s %d",nonce,&crypto);
+        if (fields < 1 || !valid(nonce)) return 1;
+        if (crypto < -1 || crypto > NET_CRYPTO_DATA ||
+            (NetCryptoForced() && crypto >= 0 && crypto != NetCryptoMode())) {
+            report('X',nonce);
+            return 1;
+        }
+        peer_crypto=crypto;
+        reset_peer();strcpy(ticket,nonce);
+#else
+        if (!valid(s+3)) return 0;
         reset_peer();strcpy(ticket,s+3);
+#endif
+#ifdef ZSNES_139N
+    } else if (sscanf(s,"PK %3s %63s %d %32s %d",transport,ip,&p,nonce,&crypto)>=4 &&
+#else
     } else if (sscanf(s,"PK %3s %63s %d %32s",transport,ip,&p,nonce)==4 &&
+#endif
                recent(join_at) && valid(nonce) && p>0 && p<=65535 && (!strcmp(transport,"UDP")||!strcmp(transport,"TCP"))) {
         join_at=0;reset_peer();host=0;udp=!strcmp(transport,"UDP");port=p;
+#ifdef ZSNES_139N
+        if (crypto < -1 || crypto > NET_CRYPTO_DATA ||
+            (NetCryptoForced() && crypto >= 0 && crypto != NetCryptoMode())) {
+            report('X',nonce);
+            return 1;
+        }
+        peer_crypto=crypto;
+#endif
         strcpy(ticket,nonce);strcpy(address,ip);
         len=socket_addr(ip,port,&dst);
         if (!len || !begin_socket(&peer,dst.ss_family)) {report('X',ticket);return 1;}
+#if defined(__DJGPP__) && defined(ZSNES_139N)
+        if (udp && NetBindDatagrams(peer,dst.ss_family)) {report('X',ticket);reset_peer();return 1;}
+#endif
         connecting=connect(peer,(struct sockaddr *)&dst,len)!=0;
         if (connecting && !NetConnectPending()) {report('X',ticket);reset_peer();return 1;}
         sprintf(answer,"P%s",ticket);retry=0;active=1;
     } else if (!strcmp(s,"PT") && active && ready && peer!=INVALID_SOCKET) {
         if (NetBlocking(peer,1)) {report('X',ticket);reset_peer();return 1;}
+#ifdef ZSNES_139N
+        if (host && !udp && peer_crypto == NET_CRYPTO_DATA) {
+            handed_listener=listener;
+            listener=INVALID_SOCKET;
+        }
+#endif
         handed=peer;peer=INVALID_SOCKET;PublicSwitchPending=2;active=0;
     } else if (!strcmp(s,"PX")) {
         int previous=mode_port,known=mode_known;
@@ -139,6 +191,13 @@ int DirectView(const char *s) {
     else return 0;
     return 1;
 }
+#ifdef ZSNES_139N
+SOCKET DirectTakeListener(void) {
+    SOCKET s=handed_listener;
+    handed_listener=INVALID_SOCKET;
+    return s;
+}
+#endif
 static int progress_send(void) {
     int n=send(peer,answer+sent,33-sent,NET_SEND_FLAG);
     if(n>0) sent+=n;
@@ -217,6 +276,10 @@ int DirectApply(void) {
 SOCKET DirectTake(void) {
     SOCKET s=handed;handed=INVALID_SOCKET;
     direct_session=s!=INVALID_SOCKET;
+#ifdef ZSNES_139N
+    if (direct_session) NetCryptoSetNextMode(peer_crypto);
+    peer_crypto=-1;
+#endif
     if (s!=INVALID_SOCKET && ref) {NetCleanup();ref=0;}
     return s;
 }

@@ -20,6 +20,8 @@ jobs:
           $assembler = Get-Command nasm.exe -ErrorAction SilentlyContinue
           $nasm = if ($assembler) { $assembler.Source } else { "$env:ProgramFiles\NASM\nasm.exe" }
           if (!(Test-Path -LiteralPath $nasm)) { throw 'NASM executable is missing' }
+          $openssl = "$env:ProgramFiles\Git\usr\bin\openssl.exe"
+          if (!(Test-Path -LiteralPath $openssl)) { $openssl = (Get-Command openssl.exe).Source }
           New-Item -ItemType Directory -Path build/windows/modern -Force | Out-Null
           $batch = Join-Path $env:RUNNER_TEMP 'build-zsnes-n.cmd'
           @"
@@ -27,15 +29,18 @@ jobs:
           call "$compiler" x86 || exit /b 1
           powershell -NoProfile -File zsnes-1.37N\build.ps1 -Assembler "$nasm" -Release 137 -OutputPath build\windows\modern\zsnes137n.exe || exit /b 1
           powershell -NoProfile -File zsnes-1.37N\build.ps1 -Assembler "$nasm" -Release 138 -OutputPath build\windows\modern\zsnes138n.exe || exit /b 1
+          powershell -NoProfile -File zsnes-1.39N\build.ps1 -Assembler "$nasm" -Benchmark -CryptoTest -OutputPath build\windows\modern\zsnes139n.exe || exit /b 1
+          build\windows\modern\winrtst.exe || exit /b 1
+          python -B zsnes-1.39N\test-linux-crypto.py build\windows\modern\crypto-bench-host.exe --openssl "$openssl" || exit /b 1
           python -B zsnes-1.37N\test-archives.py || exit /b 1
           "@ | Set-Content -Encoding ascii $batch
           & cmd.exe /d /c $batch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package Windows release candidate
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N'
         run: python -B package-release.py windows-x86
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N'
         with:
           name: zsnes-n-windows-x86
           path: dist/*
