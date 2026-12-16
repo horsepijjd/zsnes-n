@@ -3,6 +3,7 @@
   "version": "1.38N",
   "target_versions": {
     "windows-x86": "1.39N",
+    "windows-x86-vc6": "1.39N",
     "dos-x86": "1.39N",
     "linux-i386": "1.39N"
   },
@@ -29,7 +30,10 @@
     "windows-x86-vc6": {
       "zsnes-1.37N/zsnes137n.exe": "build/windows/vc6/zsnes137n.exe",
       "zsnes-1.38N/zsnes138n.exe": "build/windows/vc6/zsnes138n.exe",
-      "zsnes-1.38N/register-links.ps1": "zsnes-1.38N/register-links.ps1"
+      "zsnes-1.38N/register-links.ps1": "zsnes-1.38N/register-links.ps1",
+      "zsnes-1.39N/zsnes139n.exe": "build/windows/vc6/zsnes139n.exe",
+      "zsnes-1.39N/README.md": "zsnes-1.39N/README.md",
+      "WOLFSSL-LICENSE.txt": "third_party/wolfssl/COPYING"
     },
     "dos-x86": {
       "dos/zs137dos.exe": "build/dos/zs137dos.exe",

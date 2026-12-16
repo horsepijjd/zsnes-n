@@ -9,7 +9,8 @@ param(
     [string]$DirectXSdk = "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows\v7.1A",
     [string]$OutputPath,
     [string]$Clang = "clang.exe",
-    [string]$Python = "python"
+    [string]$Python = "python",
+    [string]$CMake = "cmake"
 )
 $ErrorActionPreference = "Stop"
 if ($Benchmark -and $Release -ne '139') { throw 'The crypto benchmark requires release 139.' }
@@ -27,6 +28,51 @@ function Invoke-Checked($program, [string[]]$arguments) {
     & $program @arguments
     if ($LASTEXITCODE -ne 0) { throw "$program failed ($LASTEXITCODE)" }
 }
+# VC6 builds the pinned wolfSSL with its CMake options. It rejects the
+# compiler flags and C99 syntax noted below, so adapt them in the build tree.
+function Build-VC6WolfSSL([string]$Source, [string]$Build, [string]$Deps) {
+    $settings = $Deps.Replace('\','/') + '/vc6-wolfssl.h'
+    Invoke-Checked $CMake @('-C',"$Deps/build-wolfssl.cmake",'-S',$Source,'-B',$Build,'-G','NMake Makefiles',
+        '-DCMAKE_SYSTEM_NAME=Windows','-DCMAKE_SYSTEM_PROCESSOR=x86','-DCMAKE_BUILD_TYPE=Release',
+        # The VC6 optimizer miscompiles ML-KEM, so hybrid handshakes fail their
+        # AES-GCM check, and /O2 SHA-512 takes about 0.5 s per block. Build without optimization.
+        '-DCMAKE_C_FLAGS_RELEASE=/Od /DNDEBUG',
+        # The adaptation writes aes.c to the build tree, where it is converted below.
+        "-DCMAKE_PROJECT_INCLUDE=$Deps/wolf-i386.cmake",
+        '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW','-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
+        '-DWOLFSSL_SYS_CA_CERTS=no',"-DCMAKE_C_FLAGS=/G5 /FI$settings /DSendData=wolfSSL_InternalSendData /DCUSTOM_RAND_GENERATE_SEED=WinNetRandomSeed") | Out-Host
+    # VC6 has no long long or LL suffixes. __int64 and i64 have the same meaning.
+    function Convert-LongLong([string]$text) {
+        $text = $text -replace '\bunsigned long long\b','unsigned __int64' -replace '\blong long\b','__int64'
+        $text -replace '\b(0[xX][0-9a-fA-F]+|\d+)[uU][lL][lL]\b','$1ui64' -replace '\b(0[xX][0-9a-fA-F]+|\d+)[lL][lL]\b','$1i64'
+    }
+    # Converted copies of the headers and included sources take precedence.
+    $override = Join-Path $Build 'vc6'
+    $root = (Resolve-Path -LiteralPath $Source).Path
+    $sources = @(Get-ChildItem -LiteralPath "$root\wolfssl" -Recurse -Filter *.h) + @(Get-ChildItem -LiteralPath "$root\src" -Filter *.c)
+    foreach ($file in $sources) {
+        $text = [IO.File]::ReadAllText($file.FullName)
+        $converted = Convert-LongLong $text
+        if ($converted -ne $text) {
+            $target = Join-Path $override $file.FullName.Substring($root.Length + 1)
+            New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
+            [IO.File]::WriteAllText($target, $converted)
+        }
+    }
+    $aes = Join-Path $Build 'aes-i386.c'
+    if (!(Test-Path -LiteralPath $aes)) { throw 'The adapted wolfSSL AES source is missing.' }
+    [IO.File]::WriteAllText($aes, (Convert-LongLong ([IO.File]::ReadAllText($aes))))
+    # wolfSSL adds -Wall, which VC6 reads as an invalid warning level.
+    $flags = Join-Path $Build 'CMakeFiles/wolfssl.dir/flags.make'
+    $text = [IO.File]::ReadAllText($flags)
+    if ($text -notmatch '(?m)^C_FLAGS = -Wall ' -or $text -notmatch '(?m)^C_INCLUDES = ') {
+        throw 'The wolfSSL CMake flags changed. Review the VC6 adaptation.'
+    }
+    $text = $text -replace '(?m)^C_FLAGS = -Wall ','C_FLAGS = ' -replace '(?m)^C_INCLUDES = ',"C_INCLUDES = -I$override "
+    [IO.File]::WriteAllText($flags, $text)
+    Invoke-Checked $CMake @('--build',$Build,'--target','wolfssl') | Out-Host
+    $override
+}
 $savedPath=$env:Path
 $savedInclude=$env:INCLUDE
 $savedLib=$env:LIB
@@ -35,7 +81,6 @@ try {
     $linkFlags=@('/subsystem:windows,5.01','/safeseh:no','/dynamicbase:no','/nxcompat:no')
     $runtimeLibs=@('legacy_stdio_definitions.lib')
     $arch=@('/arch:IA32')
-    if ($VC6 -and $Release -eq '139') { throw 'ZSNES 1.39N requires a current MSVC toolchain for wolfSSL.' }
     if ($VC6) {
         $vc=Join-Path $VC6Root 'VC98'
         $ide=Join-Path $VC6Root 'Common/MSDev98/Bin'
@@ -55,7 +100,38 @@ try {
     $asmRelease = @()
     $cRelease = @()
     if ($Release -in '138','139') { $asmRelease += "-DZSNES_138N"; $cRelease += "/DZSNES_138N" }
-    if ($Release -eq '139') {
+    if ($Release -eq '139' -and $VC6) {
+        # curl requires Visual C++ 2010 or later, so this build uses the
+        # embedded and cached CA bundle without downloads, like the offline DOS build.
+        # It uses software AES. VC6 has no AES-NI intrinsics.
+        $deps = (Resolve-Path "$PSScriptRoot/../third_party").Path
+        $wolf = "$deps/wolfssl"
+        if (!(Test-Path -LiteralPath "$wolf/CMakeLists.txt")) { throw 'Initialize the wolfSSL submodule.' }
+        $wolfBuild = Join-Path $obj.FullName 'wolfssl'
+        $wolfOverride = Build-VC6WolfSSL $wolf $wolfBuild $deps
+        Invoke-Checked $Python @('-B',"$PSScriptRoot/../zsnes-1.39N/mkca.py","$($obj.FullName)/rootca.h",'--offline')
+        $asmRelease += '-DZSNES_139N'
+        $cRelease += '/DZSNES_139N'
+        # Every source that includes wolfSSL headers gets the VC6 settings first.
+        $aesFlags = @("/FI$PSScriptRoot\vc6\crypto139.h","/I$wolfOverride")
+        $crypto = Join-Path $obj.FullName 'netcrypt.obj'
+        Invoke-Checked cl ($aesFlags + @('/nologo','/c','/O2','/MT',$arch,"/I$wolfBuild","/I$wolf","/Fo$crypto",'win/netcrypt.c'))
+        $netCA = Join-Path $obj.FullName 'netca.obj'
+        Invoke-Checked cl ($aesFlags + @('/nologo','/c','/O2','/MT',$arch,'/DZSNES_OFFLINE_CA',"/I$wolfBuild","/I$wolf",
+            "/I$($obj.FullName)","/Fo$netCA",'dos/netca.c'))
+        $winRng = Join-Path $obj.FullName 'winrng.obj'
+        $entropy = Join-Path $obj.FullName 'entropy.obj'
+        Invoke-Checked cl ($aesFlags + @('/nologo','/c','/O2','/MT',$arch,"/I$wolfBuild","/I$wolf","/Fo$winRng",'win/winrng.c'))
+        # wolfEntropy is wolfSSL code, so it uses the library's optimization level.
+        Invoke-Checked cl ($aesFlags + @('/nologo','/c','/Od','/MT',$arch,'/DHAVE_ENTROPY_MEMUSE',
+            "/I$wolfBuild","/I$wolf","/FI$wolfBuild/wolfssl/options.h","/FI$deps/win-entropy.h",
+            "/Fo$entropy","$wolf/wolfcrypt/src/wolfentropy.c"))
+        $inetPton = Join-Path $obj.FullName 'inetpton.obj'
+        Invoke-Checked cl @('/nologo','/c','/O2','/MT',$arch,"/Fo$inetPton","$PSScriptRoot/vc6/inetpton.c")
+        $objects += @($crypto,$netCA,$winRng,$entropy)
+        $runtimeLibs += @("$wolfBuild/wolfssl.lib",$inetPton,'ws2_32.lib','advapi32.lib')
+    }
+    if ($Release -eq '139' -and !$VC6) {
         $deps = (Resolve-Path "$PSScriptRoot/../third_party").Path
         $wolf = "$deps/wolfssl"
         $curl = "$deps/curl"
@@ -160,13 +236,16 @@ try {
         Copy-Item -LiteralPath $binary -Destination (Join-Path (Split-Path $destination) 'crypto-bench-host.exe') -Force
     }
     if ($CryptoTest) {
-        $aesTest = Join-Path $obj.FullName 'aestest.obj'
-        $aesBinary = Join-Path $obj.FullName 'aestest.exe'
-        Invoke-Checked cl ($aesFlags + @('/nologo','/c','/O2','/MT',$arch,"/I$wolfBuild","/I$wolf",
-            "/Fo$aesTest","$PSScriptRoot/../zsnes-1.39N/aestest.c"))
-        Invoke-Checked link (@('/nologo','/machine:x86','/subsystem:console',"/out:$aesBinary",$aesTest,$winRng,$entropy) + $runtimeLibs)
-        Invoke-Checked $aesBinary @()
-        Invoke-Checked $aesBinary @('--software')
+        # The AES-GCM dispatch test needs AES-NI support, which the VC6 build omits.
+        if (!$VC6) {
+            $aesTest = Join-Path $obj.FullName 'aestest.obj'
+            $aesBinary = Join-Path $obj.FullName 'aestest.exe'
+            Invoke-Checked cl ($aesFlags + @('/nologo','/c','/O2','/MT',$arch,"/I$wolfBuild","/I$wolf",
+                "/Fo$aesTest","$PSScriptRoot/../zsnes-1.39N/aestest.c"))
+            Invoke-Checked link (@('/nologo','/machine:x86','/subsystem:console',"/out:$aesBinary",$aesTest,$winRng,$entropy) + $runtimeLibs)
+            Invoke-Checked $aesBinary @()
+            Invoke-Checked $aesBinary @('--software')
+        }
         $testObject = Join-Path $obj.FullName 'winrtst.obj'
         $testSource = "$PSScriptRoot/../zsnes-1.39N/winrtst.c"
         Invoke-Checked cl ($aesFlags + @('/nologo','/c','/O2','/MT',$arch,"/I$src","/I$wolfBuild","/I$wolf",

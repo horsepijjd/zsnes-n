@@ -3,7 +3,7 @@
 - Use TLS 1.3 for TCP netplay or DTLS 1.3 for UDP netplay, with configurable cipher suites and hybrid key exchange.
 - Send the encryption policy before the ROM-load command when creating or loading a public room.
 - Use the managed CA bundle on DOS, as a fallback on Windows, or by selection on Windows and Linux. The Windows and Linux clients download CA updates automatically only when **Use CACERT.PEM** is enabled.
-- The current Windows, DOS, and Linux packages also include 1.37N and 1.38N. The VC6 package remains at v1.38N.
+- The current Windows, Windows VC6, DOS, and Linux packages also include 1.37N and 1.38N. The VC6 package adds 1.39N with software AES and the embedded or local CA bundle, without CA downloads.
 
 See the [1.39N guide](zsnes-1.39N/README.md) for configuration and build instructions.
 

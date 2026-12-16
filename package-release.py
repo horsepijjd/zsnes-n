@@ -18,7 +18,9 @@ def build_info(target, files):
     changes = subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True)
     dependencies = ["zlib"]
     if "WOLFSSL-LICENSE.txt" in files:
-        dependencies.extend(("wolfssl", "curl"))
+        dependencies.append("wolfssl")
+    if "CURL-LICENSE.txt" in files:
+        dependencies.append("curl")
     pins = []
     for dependency in dependencies:
         pin = subprocess.check_output(

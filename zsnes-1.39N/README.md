@@ -14,6 +14,12 @@ Initialize submodules with `git submodule update --init`. Build Windows with `zs
 
 Add `-Benchmark` to the Windows and DOS builds to produce `crypto-bench-host.exe` and `netbench.exe`. Run `benchmark-dos-crypto.py` on Windows with those binaries, DOSBox-X, the NE2000 packet driver, and CWSDPMI. It records Windows process CPU time, peak working set, and DOS guest free memory for Off, All, and Data on both transports. Use `--cipher` and `--group` to measure a specific cipher or key exchange. Increase `--rounds` for longer TCP samples.
 
+## VC6 build
+
+Run `.\zsnes-1.39N\build.ps1 -VC6` from PowerShell to produce `zsnes139n-vc6.exe`. Like the 1.38N VC6 build, it uses VC98 from `C:\MSVC600`, the DirectX headers and import libraries from Windows SDK 7.1A, and a static C runtime, and it targets the Windows 4.0 GUI subsystem. It also needs CMake and Python 3. Use `-CMake` or `-Python` to specify paths. Encryption requires Winsock 2.
+
+curl requires Visual C++ 2010 or later, so the VC6 executable cannot download `CACERT.PEM`. The managed store uses a `CACERT.PEM` that you place in the configuration directory, or else the built-in snapshot, and **Download CACERT.PEM** reports **OFFLINE BUILD**. The Windows roots work as in the other Windows build. The VC6 build uses software AES. It also compiles wolfSSL without optimization, because the VC6 optimizer miscompiles ML-KEM. Add `-CryptoTest` to produce `winrtst.exe`. The AES-NI dispatch test does not apply to this build. With `-Benchmark`, `test-linux-crypto.py` passes its TLS, DTLS, and trust checks and then stops at the CA download check, which this build fails by design.
+
 ## Crypto regression tests
 
 Add `-CryptoTest` to the DOS build with curl enabled to produce `DOSTEST.EXE`. Run `python zsnes-1.39N/test-dos-crypto.py --help` for the DOSBox-X, probe, CWSDPMI, and NE2000 paths. The suite mounts an isolated 8.3 guest directory with LFN disabled. Its local HTTPS fixture needs an available IPv4 loopback port 443 and OpenSSL. Pass `--tz` if DOSBox-X reports local time. On an internet-enabled host, `--live-only` tests first download using the embedded roots and a conditional recheck against curl.se. On physical DOS, run `DOSTEST RNG`, `DOSTEST TRUST`, and `DOSTEST UPDATE 2 1` from a scratch directory with the network driver and correct DOS clock. `DOSTEST INPUT` needs a disposable 32-byte `ZSNES.RND` and tests input after the seed has been consumed.
