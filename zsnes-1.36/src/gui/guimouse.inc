@@ -29,6 +29,8 @@ MouseMoveOkay   db 0
 LastHoldEnable  db 0
 
 ProcessMouse:
+    cmp byte[PadMode],PAD_MOUSE
+    je GUIPadMouse
     ; Process holds
     mov al,[GUIHold]
     cmp al,[LastHoldEnable]
@@ -352,7 +354,10 @@ ProcessMouseButtons:
     mov [GUImouseposx],eax
     mov cx,[GUIHoldXlimL]
     mov dx,[GUIHoldYlim]
+    cmp byte[PadMode],PAD_MOUSE
+    je .virtualhold
     call Set_MousePosition
+.virtualhold
     ret
 .hold2
     ; Slide Bar Hold
@@ -542,6 +547,7 @@ ProcessMouseButtons:
 .notwinpressc
 
     ; ButtonProcess
+.activate
     cmp byte[GUICBHold],1
     je near GUILoadData
     cmp byte[GUICBHold],2
@@ -3295,6 +3301,7 @@ DisplayAlgorithmsClick:
     CryptoPolicyClick CryptoDisallowX,2
     ret
 .apply
+    mov [GUIAlgorithmRow],ebx
     push ebx
     push dword 1
     call NetCryptoSelect

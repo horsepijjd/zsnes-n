@@ -1,11 +1,11 @@
 {
   "name": "zsnes-n",
-  "version": "1.38N",
+  "version": "1.39N1",
   "target_versions": {
-    "windows-x86": "1.39N",
-    "windows-x86-vc6": "1.39N",
-    "dos-x86": "1.39N",
-    "linux-i386": "1.39N"
+    "windows-x86": "1.39N1",
+    "windows-x86-vc6": "1.39N1",
+    "dos-x86": "1.39N1",
+    "linux-i386": "1.39N1"
   },
   "docs": {
     "README.md": "README.md",
@@ -13,6 +13,8 @@
     "LICENSE": "LICENSE",
     "ZLIB-LICENSE.txt": "third_party/zlib/LICENSE",
     "DOS.md": "DOS.md",
+    "docs/joypad1.md": "docs/joypad1.md",
+    "docs/shortcuts.md": "docs/shortcuts.md",
     "authors.txt": "zsnes-1.36/authors.txt",
     "zsnes-1.37N/README.md": "zsnes-1.37N/README.md",
     "zsnes-1.38N/README.md": "zsnes-1.38N/README.md"

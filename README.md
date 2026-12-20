@@ -1,8 +1,10 @@
 # ZSNES-N
 
-32-bit x86 ZSNES with enhanced netplay and cartridge support. See the version guides for features and build commands. [1.39N](zsnes-1.39N/README.md) · [1.38N](zsnes-1.38N/README.md) · [1.37N](zsnes-1.37N/README.md) · [License](LICENSE) · [Upstream authors](zsnes-1.36/authors.txt)
+32-bit x86 ZSNES with enhanced netplay and cartridge support. See the version guides for features and build commands. [1.39N](zsnes-1.39N/README.md) · [1.38N](zsnes-1.38N/README.md) · [1.37N](zsnes-1.37N/README.md) · [GUI shortcuts](docs/shortcuts.md) · [License](LICENSE) · [Upstream authors](zsnes-1.36/authors.txt)
 
-The current Windows and Linux archives include separate 1.37N, 1.38N, and 1.39N executables. The Windows VC6 archive includes 1.37N, 1.38N, and 1.39N. Its 1.39N build cannot download CA updates. Extract the version you want to a writable directory, then open its executable. ZLinker hosts ZSNES rooms, and the Rust ZBattle II directory lists ZSNES and VirtuaNES-K games. The Windows archives also include the optional `zsnes://` link registration script for 1.38N.
+Release **1.39N1** adds [Joypad 1 mouse controls](docs/joypad1.md) and underlined shortcuts for newer dialogs. The DOS, Windows, Windows VC6 and Linux packages each include 1.37N, 1.38N and 1.39N clients. Their netplay versions and About labels stay the same.
+
+The VC6 build of 1.39N cannot download CA updates. Extract the version you want to a writable directory, then open its executable. ZLinker hosts ZSNES rooms, and the Rust ZBattle II directory lists ZSNES and VirtuaNES-K games. The Windows archives also include the optional `zsnes://` link registration script for 1.38N.
 
 The source release includes DOS build scripts for 1.37N through 1.39N, DOSBox-X tests, and instructions for using Internet, IPX and modem netplay. [DOS build inputs and local ZIP packaging](DOS.md)
 

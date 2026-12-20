@@ -516,6 +516,11 @@ ConvertPercValue:
     ret
 
 OutputUnder:
+    ; Match GUIoutputcharwin clipping when a window is dragged off screen.
+    lea eax,[esi+edx+5*288-1]
+    sub eax,[vidbuffer]
+    cmp eax,224*288-5
+    ja .nodraw
     cmp edx,-8
     jl .nodraw
     cmp edx,255

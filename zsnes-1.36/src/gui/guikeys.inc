@@ -136,6 +136,7 @@ GUIgetcurrentinput:
     jne .nohold
     ret
 .nohold
+    mov byte[PadScrolling],0
     mov byte[UseExtKey],0
     xor ch,ch
     xor cl,cl
@@ -161,8 +162,27 @@ GUIgetcurrentinput:
 .nokeyd
     mov dh,ch
     mov byte[GUIDelayB],0
-    ; Convert pressed to keys
     mov dword[GUIfirstkey],0
+    ; Drain buffered characters as well as bypassing scan-code shortcuts.
+    cmp byte[PadReserved],0
+    jne .discard
+    cmp byte[PadKeysOff],0
+    je .keyboard
+.discard
+    call Check_Key
+    test al,al
+    jz .masked
+    call Get_Key
+    jmp .discard
+.masked
+    xor edx,edx
+    xor eax,eax
+    GUIgetprkeysb 1,27
+    cmp byte[PadReserved],0
+    jne near .done
+    jmp .padonly
+.keyboard
+    ; Convert pressed to keys
 %ifdef __LINUX___
     GUIqcheckkeys 90 ; UP
     GUIqcheckkeys 96 ; DOWN
@@ -199,11 +219,8 @@ GUIgetcurrentinput:
 %endif
 .notwinport
 
-    cmp byte[JoyPad1Move],0
-    je near .nopad1
-    push edx
-    call JoyRead
-    pop edx
+    cmp byte[PadMode],PAD_NAV
+    jne near .nopad1
     GUIqcheckkeys2 [pl1upk],0
     GUIqcheckkeys2 [pl1downk],1
     GUIqcheckkeys2 [pl1leftk],2
@@ -289,8 +306,21 @@ GUIgetcurrentinput:
 %endif
 ;.notwinport2
 
-    cmp byte[JoyPad1Move],0
-    je near .nopad1b
+.padonly
+    cmp byte[PadMode],PAD_MOUSE
+    jne near .navigation
+    test byte[PadEdges],4
+    jz .scroll
+    mov al,27
+    jmp .done
+.scroll
+    mov byte[PadScrolling],1
+    GUIgetprkeys2 [pl1Lk],72,4
+    GUIgetprkeys2 [pl1Rk],80,5
+    jmp .nopad1b
+.navigation
+    cmp byte[PadMode],PAD_NAV
+    jne near .nopad1b
     GUIgetprkeys2 [pl1upk],72,0
     GUIgetprkeys2 [pl1downk],80,1
     GUIgetprkeys2 [pl1leftk],75,2
@@ -384,6 +414,17 @@ GUIgetcurrentinput:
     je near .closewin
 .avoidesc
     mov al,dl
+    cmp byte[PadScrolling],0
+    je near .standard
+    cmp al,72
+    je .list
+    cmp al,80
+    jne near .standard
+.list
+    PadList 3,GUIcurrentinputcursloc,GUIcurrentinputviewloc,NumInputDevices,5
+    PadList 5,GUIcurrentvideocursloc,GUIcurrentvideoviewloc,NumVideoModes,5
+    PadList 16,GUIccombcursloc,GUIccombviewloc,NumCombo,8
+.standard
     cmp ebx,1
     je near GUILoadKeys
     cmp ebx,2
@@ -398,6 +439,16 @@ GUIgetcurrentinput:
     je near GUICheatKeys
     cmp ebx,10
     je near GUIGUIOptnsKeys
+%ifdef ZSNES_137N
+    cmp ebx,11
+    je near GUIAboutKeys
+%endif
+%ifdef ZSNES_139N
+    cmp ebx,CryptoWindow
+    je near GUICryptoKeys
+    cmp ebx,AlgorithmsWindow
+    je near GUIAlgorithmKeys
+%endif
     cmp ebx,12
     je near GUIResetKeys
     cmp ebx,13
@@ -1008,10 +1059,16 @@ GUIGUIOptnsKeys:
     xor byte[JoyPad1Move],1
 .guioptn6
 %ifdef ZSNES_137N
-    cmp dh,'F'
+    cmp dh,'I'
     jne .guifirekey
     GUIkeystoggleoptn byte[GUIEffect],5
 .guifirekey
+%ifdef PUBLIC_SELECTOR
+    cmp dh,'P'
+    jne .notclassic
+    xor byte[ClassicLobby],1
+.notclassic
+%endif
 %endif
     cmp dh,'N'
     jne .guioptn6b
@@ -1424,6 +1481,14 @@ GUIGetInputLine:
     cmp byte[ClassicLobby],0
     jne .legacyinput
 .selectorinput
+    ; No text entry on these two screens.
+    cmp dh,'A'
+    jb .ordinary
+    cmp byte[PublicGameInfo],0
+    jne near GUIPublicKeys
+    cmp byte[PublicDirectory],0
+    jne near GUIPublicKeys
+.ordinary
     movzx ecx,dh
     movzx eax,dl
     push ecx

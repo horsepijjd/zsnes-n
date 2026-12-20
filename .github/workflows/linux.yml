@@ -17,13 +17,15 @@ jobs:
             ca-certificates openssl python3 xdotool x11-apps imagemagick xvfb xauth
       - name: Test the native client and 1.39N crypto transports
         run: sh test-linux.sh --emulator-only
+      - name: Test joypad input and GUI shortcuts
+        run: sh zsnes-1.37N/test-joypad.sh
       - name: Test SDL window startup
         run: sh test-linux.sh --emulator-only --gui
       - name: Package Linux release candidate
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N'
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N1'
         run: python3 -B package-release.py linux-i386
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N'
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N1'
         with:
           name: zsnes-n-linux-i386
           path: dist/*

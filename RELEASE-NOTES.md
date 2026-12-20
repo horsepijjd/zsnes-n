@@ -1,4 +1,13 @@
-# ZSNES-N v1.39N
+# ZSNES 1.39N1
+
+- Enable **Misc > GUI Opns > Use Joypad1** to control the GUI without a mouse, including on DOS without a mouse driver. **Select** cycles between navigation, mouse and disabled modes. **Start** toggles GUI keyboard input. A message at the bottom shows each change.
+- In mouse mode, use the D-pad to move, **A** to click or drag, **B** to right-click, **X** for Escape, **Y** to speed up and **L/R** to scroll.
+- Use the underlined letters for Fire Effect, Old Netplay UI, the newer About options, the public directory and encryption settings. Original 1.36 shortcuts keep their assignments.
+- All four packages include 1.37N, 1.38N and 1.39N. The netplay protocol, client identifiers, executable names and About versions are unchanged.
+
+See [Joypad 1 controls](docs/joypad1.md) and [GUI shortcuts](docs/shortcuts.md).
+
+## v1.39N
 
 - Use TLS 1.3 for TCP netplay or DTLS 1.3 for UDP netplay, with configurable cipher suites and hybrid key exchange.
 - Send the encryption policy before the ROM-load command when creating or loading a public room.

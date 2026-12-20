@@ -1,0 +1,33 @@
+# Shortcuts for ZSNES-N additions
+
+Press the underlined letter in the active dialog. The shortcuts below apply only to the indicated dialogs. You can type normally in network text fields.
+
+With [Use Joypad1](joypad1.md) active, **Start** toggles ordinary keyboard input. In mouse mode, press Start once to enable these shortcuts. When Start is bound to Enter, use the pad's A button to confirm in navigation mode.
+
+## GUI options and About
+
+| Where | Keys |
+| --- | --- |
+| Misc > GUI Opns | **I** Fire Effect, **P** Old Netplay UI |
+| Misc > About | **S** Santa, **A** April Fools, **R** ROM Xfer, **E** Encryption, **C** Connection Info |
+
+**F** retains its original 1.36 assignment to Filtered GUI. Santa and April Fools each cycle through Auto, On and Off. Old Netplay UI and ROM Xfer are available from 1.38N. Encryption and Connection Info are available from 1.39N.
+
+## Public lobby and directory
+
+| Where | Keys |
+| --- | --- |
+| Server directory | **W** Waiting or **S** Servers, **C** Connect, **R** Refresh, **L** Close |
+| Game information | **B** Back |
+| Nickname prompt | **Enter** submits a nickname |
+| Public room list | **Tab** switches between chat and list. With the list selected, **Enter** joins a room. |
+
+## Encryption
+
+| Control | Keys |
+| --- | --- |
+| Mode | **O** Off, **A** All, **D** Data |
+| Checkboxes | **F** Force Encryption, **Z** Use ZSNES.PEM, **V** Verify Certificates |
+| Platform checkbox | **R** Require RNG Warmup on DOS, **C** Use CACERT.PEM on Windows or Linux |
+| CA update | **M** Monthly, **W** Weekly, **N** Manual, **L** Download CACERT.PEM |
+| Key Exchange / Ciphers | **K** opens the list. **Up / Down** or **1** through **9** select a row. **A** Allow, **P** Prefer, **D** Disallow apply to the marked row. |

@@ -170,6 +170,7 @@ EXTSYM UDPConfig
 EXTSYM DeInitModem
 EXTSYM snesmouse
 EXTSYM pl1upk,pl1downk,pl1leftk,pl1rightk,pl1Lk,pl1Rk,pl1Ak,pl1Bk
+EXTSYM pl1startk,pl1Xk,pl1Yk
 EXTSYM deinitipx
 EXTSYM InitModem
 EXTSYM outofmemfix,yesoutofmemory
@@ -219,10 +220,12 @@ NEWSYM GuiAsmStart
 %assign CryptoCipherFirst 6
 %assign CryptoCipherGap 14
 %endif
+%include "gui/guipad.inc"
 %include "gui/guimouse.inc"
 %include "gui/guiwindp.inc"
 %include "gui/guinetpl.inc"
 %include "gui/guikeys.inc"
+%include "gui/guishort.inc"
 %include "gui/guicheat.inc"
 %include "gui/guicombo.inc"
 %include "gui/guiload.inc"
@@ -2244,8 +2247,12 @@ NEWSYM StartGUI
     cmp byte[GUIQuit],1
     je near .exitgui
     mov byte[GUIQuit],0
+    call GUIReadPad
+    cmp byte[PadMode],PAD_MOUSE
+    je .processpointer
     cmp byte[MouseDis],1
     je .mousedis2
+.processpointer
     call ProcessMouse
     cmp byte[videotroub],1
     jne .notrouble
@@ -2523,8 +2530,11 @@ NEWSYM StartGUI
 %ifdef PUBLIC_SELECTOR
     call DisplayROMTransfer
 %endif
+    cmp byte[PadMode],PAD_MOUSE
+    je .drawpointer
     cmp byte[MouseDis],1
     je .mousedis3
+.drawpointer
     call DrawMouse
 .mousedis3
     cmp byte[FirstTimeData],0

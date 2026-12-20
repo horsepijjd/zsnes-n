@@ -353,7 +353,17 @@ GUIStringGreater2:
     jnz %%loop
 %endmacro
 
-%macro DrawGUIButton 9
+; Only the shadow pass draws the underline, one pixel below the glyph.
+%macro MnemonicShadow 6
+%if %1
+    GUIOuttextwin2u %2,%3,%4,%5,%6
+%else
+    GUIOuttextwin2 %2,%3,%4,%5
+%endif
+%endmacro
+
+; Optional final argument is the zero-based mnemonic position.
+%macro DrawGUIButton 9-10 -1
     mov dl,byte[GUItextcolor]
     sub dl,5
     cmp byte[GUICBHold],%7
@@ -388,13 +398,21 @@ GUIStringGreater2:
     cmp byte[GUICBHold],%7
     je near %%no2
     sub byte[GUItextcolor],15
+%if %10 >= 0
+    GUIOuttextwin2u %1,%2+5+%8,%3+4+%9,%6,%10
+%else
     GUIOuttextwin2 %1,%2+5+%8,%3+4+%9,%6
+%endif
     add byte[GUItextcolor],15
     GUIOuttextwin2 %1,%2+4+%8,%3+3+%9,%6
     jmp %%yes
 %%no2
     sub byte[GUItextcolor],18
+%if %10 >= 0
+    GUIOuttextwin2u %1,%2+6+%8,%3+5+%9,%6,%10
+%else
     GUIOuttextwin2 %1,%2+6+%8,%3+5+%9,%6
+%endif
     add byte[GUItextcolor],15
     GUIOuttextwin2 %1,%2+5+%8,%3+4+%9,%6
     add byte[GUItextcolor],3
@@ -4481,7 +4499,7 @@ DisplayNetOptnsChatWindow:
     mov dword[GUIEditStringcLen],0
     DrawGUIWinBox 8,5,13,230,172,167
     PublicDrawScrollBar 13,20,PublicDetailTop,PublicDetailCount,PublicDetailBar,21
-    DrawGUIButton 8,188,181,238,192,PublicGameInfoBack,84,0,0
+    DrawGUIButton 8,188,181,238,192,PublicGameInfoBack,84,0,0,0
     jmp .nopublicpads
 .nogameinfo
     cmp byte[PublicInLobby],0
@@ -4500,14 +4518,14 @@ DisplayNetOptnsChatWindow:
     PublicDrawScrollBar 136,5,PublicDetailTop,PublicDetailCount,PublicDetailBar,21
     cmp byte[PublicWaiting],0
     jne .serversbutton
-    DrawGUIButton 8,5,181,58,192,MasterWaitingText,81,0,0
+    DrawGUIButton 8,5,181,58,192,MasterWaitingText,81,0,0,0
     jmp .masterbuttons
 .serversbutton
-    DrawGUIButton 8,5,181,58,192,MasterServersText,81,0,0
+    DrawGUIButton 8,5,181,58,192,MasterServersText,81,0,0,0
 .masterbuttons
-    DrawGUIButton 8,64,181,120,192,MasterConnectText,80,0,0
-    DrawGUIButton 8,126,181,182,192,MasterRefreshText,82,0,0
-    DrawGUIButton 8,188,181,238,192,MasterCloseText,27,0,0
+    DrawGUIButton 8,64,181,120,192,MasterConnectText,80,0,0,0
+    DrawGUIButton 8,126,181,182,192,MasterRefreshText,82,0,0,0
+    DrawGUIButton 8,188,181,238,192,MasterCloseText,27,0,0,1
     jmp .nopublicpads
 .ordinarylobby
     cmp byte[PublicNickRequired],0
@@ -5397,9 +5415,9 @@ DisplayGUIOptns:
     GUIOuttextwin2u 10,26,78,GUIGUIOptnsTextA,0
 %ifdef ZSNES_137N
 %ifdef PUBLIC_SELECTOR
-    GUIOuttextwin2 10,138,68,ClassicLabel
+    GUIOuttextwin2u 10,138,68,ClassicLabel,7
 %endif
-    GUIOuttextwin2 10,138,78,FireEffectText
+    GUIOuttextwin2u 10,138,78,FireEffectText,1
 %endif
     GUIOuttextwin2 10,60,111,GUIGUIOptnsTextG
     GUIOuttextwin2 10,100,111,GUIGUIOptnsTextH
@@ -5562,15 +5580,15 @@ CartOption db 'ROM XFER',0
 
 %macro AboutHolidayLabels 1
 %ifdef PUBLIC_SELECTOR
-    GUIOuttextwin2 11,90+%1,65+%1,CartOption
+    MnemonicShadow %1,11,90+%1,65+%1,CartOption,0
     GUIOuttextwin2 11,152+%1,76+%1,HolidayOn
     GUIOuttextwin2 11,170+%1,76+%1,HolidayOff
 %endif
     GUIOuttextwin2 11,132+%1,14+%1,HolidayAuto
     GUIOuttextwin2 11,158+%1,14+%1,HolidayOn
     GUIOuttextwin2 11,172+%1,14+%1,HolidayOff
-    GUIOuttextwin2 11,111+%1,26+%1,SantaOption
-    GUIOuttextwin2 11,75+%1,38+%1,AprilOption
+    MnemonicShadow %1,11,111+%1,26+%1,SantaOption,0
+    MnemonicShadow %1,11,75+%1,38+%1,AprilOption,0
 %endmacro
 %endif
 
@@ -5582,8 +5600,8 @@ DisplayGUIAbout:
     mov byte[GUItextcolor],211
 .zero3
 %ifdef ZSNES_139N
-    DrawGUIButton 11,AboutCryptoX,AboutCryptoY,AboutCryptoRight,AboutCryptoBottom,GUIEncryptionButton,AboutCryptoButton,15,0
-    DrawGUIButton 11,AboutCryptoX,AboutConnectionY,AboutCryptoRight,AboutConnectionBottom,GUIConnectionButton,AboutConnectionButton,0,0
+    DrawGUIButton 11,AboutCryptoX,AboutCryptoY,AboutCryptoRight,AboutCryptoBottom,GUIEncryptionButton,AboutCryptoButton,15,0,0
+    DrawGUIButton 11,AboutCryptoX,AboutConnectionY,AboutCryptoRight,AboutConnectionBottom,GUIConnectionButton,AboutConnectionButton,0,0,0
 %endif
 %ifndef __LINUX__
     DrawGUIButton 11,90,50,175,60,GUIGUIAboutText8,65,0,0
@@ -5658,7 +5676,7 @@ DisplayGUIAbout:
 %ifdef ZSNES_139N
 EXTSYM NetCryptoLine, NetCryptoValue, NetCryptoMethodHighlight
 
-%macro CryptoDrawText 4
+%macro CryptoDrawText 4-5 -1
     movzx eax,byte[GUItextcolor]
     push eax
     cmp al,221
@@ -5669,7 +5687,11 @@ EXTSYM NetCryptoLine, NetCryptoValue, NetCryptoMethodHighlight
     sub al,15
 %%shadow
     mov byte[GUItextcolor],al
+%if %5 >= 0
+    GUIOuttextwin2u %1,%2+1,%3+1,%4,%5
+%else
     GUIOuttextwin2 %1,%2+1,%3+1,%4
+%endif
     pop eax
     mov byte[GUItextcolor],al
     GUIOuttextwin2 %1,%2,%3,%4
@@ -5692,7 +5714,7 @@ EXTSYM NetCryptoLine, NetCryptoValue, NetCryptoMethodHighlight
     mov [GUICryptoValue],al
 %endmacro
 
-%macro CryptoCheckbox 3
+%macro CryptoCheckbox 4
     CryptoValue 0,%1
     mov dword[GUITemp],GUIIconDataCheckBoxUC
     cmp byte[GUICryptoValue],0
@@ -5700,12 +5722,12 @@ EXTSYM NetCryptoLine, NetCryptoValue, NetCryptoMethodHighlight
     mov dword[GUITemp],GUIIconDataCheckBoxC
 %%unchecked
     GUIDisplayIconWin CryptoWindow,8,%2,[GUITemp]
-    CryptoDrawText CryptoWindow,20,%2+4,%3
+    CryptoDrawText CryptoWindow,20,%2+4,%3,%4
 %endmacro
 
-%macro CryptoRadio 4
+%macro CryptoRadio 4-5 0
     GUIDisplayButtonHole CryptoWindow,%1,%2,byte[GUICryptoValue],%3
-    CryptoDrawText CryptoWindow,%1+11,%2+2,%4
+    CryptoDrawText CryptoWindow,%1+11,%2+2,%4,%5
 %endmacro
 
 DisplayCryptoWindow:
@@ -5720,22 +5742,22 @@ DisplayCryptoWindow:
     CryptoRadio 54,18,0,GUICryptoOff
     CryptoRadio 104,18,1,GUICryptoAll
     CryptoRadio 154,18,2,GUICryptoData
-    CryptoCheckbox 1,32,GUICryptoForce
-    CryptoCheckbox 2,44,GUICryptoCustom
-    CryptoCheckbox 3,56,GUICryptoVerify
-    DrawGUIButton CryptoWindow,8,CryptoAlgorithmsY,148,CryptoAlgorithmsBottom,GUIAlgorithmsButton,CryptoAlgorithmsButton,0,0
+    CryptoCheckbox 1,32,GUICryptoForce,0
+    CryptoCheckbox 2,44,GUICryptoCustom,4
+    CryptoCheckbox 3,56,GUICryptoVerify,0
+    DrawGUIButton CryptoWindow,8,CryptoAlgorithmsY,148,CryptoAlgorithmsBottom,GUIAlgorithmsButton,CryptoAlgorithmsButton,0,0,0
 %ifndef __MSDOS__
-    CryptoCheckbox 8,CryptoManagedRootsY,GUICryptoManagedRoots
+    CryptoCheckbox 8,CryptoManagedRootsY,GUICryptoManagedRoots,4
 %endif
     CryptoDrawText CryptoWindow,8,CryptoCAHeadingY,GUICryptoCAUpdate
     CryptoValue 0,4
     CryptoRadio 8,CryptoCAOptionsY,0,GUICryptoMonthly
     CryptoRadio 81,CryptoCAOptionsY,1,GUICryptoWeekly
-    CryptoRadio 150,CryptoCAOptionsY,2,GUICryptoManual
-    DrawGUIButton CryptoWindow,8,CryptoDownloadY,135,CryptoDownloadBottom,GUICABundleButton,CryptoDownloadButton,0,0
+    CryptoRadio 150,CryptoCAOptionsY,2,GUICryptoManual,2
+    DrawGUIButton CryptoWindow,8,CryptoDownloadY,135,CryptoDownloadBottom,GUICABundleButton,CryptoDownloadButton,0,0,4
     CryptoText CryptoWindow,0,6,CryptoDownloadBottom+5
 %ifdef __MSDOS__
-    CryptoCheckbox 8,148,GUICryptoWarmup
+    CryptoCheckbox 8,148,GUICryptoWarmup,0
     CryptoText CryptoWindow,0,7,162
 %endif
     ret
@@ -5769,9 +5791,9 @@ DisplayAlgorithmsWindow:
     CryptoDrawText AlgorithmsWindow,8,16,GUICryptoKeyExchange
     CryptoDrawText AlgorithmsWindow,8,CryptoCipherY-10,GUICryptoCiphers
     mov byte[GUItextcolor],211
-    CryptoDrawText AlgorithmsWindow,CryptoAllowX-11,16,GUICryptoAllow
-    CryptoDrawText AlgorithmsWindow,CryptoPreferX-14,16,GUICryptoPrefer
-    CryptoDrawText AlgorithmsWindow,CryptoDisallowX-20,16,GUICryptoDisallow
+    CryptoDrawText AlgorithmsWindow,CryptoAllowX-11,16,GUICryptoAllow,0
+    CryptoDrawText AlgorithmsWindow,CryptoPreferX-14,16,GUICryptoPrefer,0
+    CryptoDrawText AlgorithmsWindow,CryptoDisallowX-20,16,GUICryptoDisallow,0
     mov byte[GUICryptoHighlights],0
     %assign row 0
     %assign crypto_row_y CryptoAlgorithmY
@@ -5779,6 +5801,10 @@ DisplayAlgorithmsWindow:
         %if row == CryptoCipherFirst
             %assign crypto_row_y crypto_row_y+CryptoCipherGap
         %endif
+        cmp dword[GUIAlgorithmRow],row
+        jne .skipmarker%+row
+        GUIOuttextwin2 AlgorithmsWindow,2,crypto_row_y+2,GUICryptoMarker
+.skipmarker%+row
         CryptoMethodText row,crypto_row_y
         CryptoValue 1,row
         GUIDisplayButtonHole AlgorithmsWindow,CryptoAllowX,crypto_row_y,byte[GUICryptoValue],0
@@ -5796,6 +5822,7 @@ DisplayAlgorithmsWindow:
     CryptoDrawText AlgorithmsWindow,8,155,GUICryptoHybrid
     ret
 
+GUICryptoMarker db '>',0
 GUICryptoTextPointer dd 0
 GUICryptoValue db 0
 GUICryptoHighlights db 0

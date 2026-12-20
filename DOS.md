@@ -10,6 +10,10 @@ ZSNES 1.37N through 1.39N support TCP and UDP netplay through ZLinker, as well a
 
 Set `memsize=64` in DOSBox-X for the 1.39N PMODE/DJ build. The 1.39N CWSDPMI variant and plain executable with CWSDPMI were verified with 16 MiB of guest RAM.
 
+## Using the GUI without a mouse
+
+Open **Misc > GUI Opns**, press **U** to enable **Use Joypad1**, then press **Select** (Right Shift by default) for mouse mode. **Start** (Enter) toggles keyboard shortcuts and text input. See [Joypad 1 controls and messages](docs/joypad1.md) and [GUI keyboard shortcuts](docs/shortcuts.md).
+
 ## Build and package
 
 Install Windows-hosted DJGPP, GNU Make for Windows, and NASM or Yasm. Run `git submodule update --init third_party/zlib` to initialize the pinned zlib 1.4 sources. Use paths to the extracted [Watt-32 source distribution](https://www.watt-32.net/) and to `src/obj` from the [original ZSNES 1.36 source archive](https://sourceforge.net/projects/zsnes/files/zsnes/ZSNES%201.36/). The build uses the original `dosbuff.o`, `ipx.o` and `zipx.o` because the ZSNES source snapshot contains those routines as objects. The script builds `libwatt.a` with DJGPP on first use. You can also point `-Watt32` at a tree with that library already built.
