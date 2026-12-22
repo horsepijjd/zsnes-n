@@ -62,7 +62,7 @@ $arch = '/G5'
 Push-Location $src
 try {
     $defs = @('/D__WIN32__', '/DZSNES_136N', '/DZSNES_137N', '/DZSNES_W32S')
-    $asmDefs = @('-D__WIN32__', '-DZSNES_136N', '-DZSNES_137N')
+    $asmDefs = @('-D__WIN32__', '-DZSNES_136N', '-DZSNES_137N', '-DZSNES_W32S')
     if ($Release -in '138','139') { $defs += '/DZSNES_138N'; $asmDefs += '-DZSNES_138N' }
     if ($Release -eq '139') { $defs += '/DZSNES_139N'; $asmDefs += '-DZSNES_139N' }
     $cflags = @('/nologo', '/c', '/O2', '/ML', $arch, '/W2', "/FI$here\w32senv.h") + $defs
@@ -110,6 +110,12 @@ try {
         $target = Join-Path $obj ($entry -replace '[\\/]', '_')
         if ($entry -eq 'win\winlink.obj') {
             Invoke-Checked cl ($cflags + @("/I$here", "/I$src/win", "/Fo$target", "$here/w32slink.cpp"))
+        } elseif ($entry -eq 'dos\modemrtn.obj') {
+            # Modem and null modem through the Win32 communications API (w32snet.c).
+            Invoke-Checked $Assembler ($asmDefs + @('-I./','-f','win32','-o',$target,"$here/w32smodm.asm"))
+        } elseif ($entry -eq 'win\zipxw.obj') {
+            # IPX through Winsock (AF_IPX), behind the DOS port's IPX interface.
+            Invoke-Checked cl ($cflags + @("/I$rt\src", "/Fo$target", "$here/w32snet.c"))
         } elseif (Test-Path "$stem.asm") {
             $o = $asmDefs
             if ($Release -eq '139' -and $stem -match 'newg162$') { $o += '-O1' }

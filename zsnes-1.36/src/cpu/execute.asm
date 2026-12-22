@@ -61,7 +61,7 @@ EXTSYM fnamest,sndrot,spcRam,spcRamDP,tableA,unpackfunct,vram,wramdata
 EXTSYM zsmesg,PHnum2writesfxreg,SfxR0,PHnum2writecpureg,PHspcsave
 EXTSYM C4Ram
 EXTSYM SPC7110Enable
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
 EXTSYM WhichRemote
 %endif
 EXTSYM SA1Mode,PHnum2writesa1reg,SaveSA1,RestoreSA1,UpdateBanksSDD1
@@ -3031,7 +3031,7 @@ NEWSYM cpuover
     ;cmp byte[OSPort],3
     ;jne .nolatencysend
 %ifdef NET_INTERNET_CODE
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     cmp byte[WhichRemote],4
     jne near .nolatencysend
 %endif
@@ -3184,7 +3184,7 @@ NEWSYM cpuover
     ;cmp byte[OSPort],2
     ;jb .noaction3
 %ifdef NET_INTERNET_CODE
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     cmp byte[WhichRemote],4
     jne near .noaction3
 %endif
@@ -3243,7 +3243,7 @@ NEWSYM cpuover
 ;    cmp byte[OSPort],3
 ;    jne .nobackstate
 %ifdef NET_INTERNET_CODE
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     cmp byte[WhichRemote],4
     jne near .nobackstate
 %endif
@@ -3319,7 +3319,7 @@ NEWSYM cpuover
     ;cmp byte[OSPort],3
     ;jne .notwin32
 %ifdef NET_INTERNET_CODE
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     cmp byte[WhichRemote],4
     jne near .notwin32
 %endif
@@ -3409,7 +3409,7 @@ NEWSYM cpuover
     ;cmp byte[OSPort],3
     ;jne near .nolatencyrecv2
 %ifdef NET_INTERNET_CODE
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     cmp byte[WhichRemote],4
     jne near .nolatencyrecv2
 %endif
@@ -3502,7 +3502,7 @@ NEWSYM cpuover
 ;    cmp byte[OSPort],3
 ;    jne .notwin32d
 %ifdef NET_INTERNET_CODE
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     cmp byte[WhichRemote],4
     jne near .notwin32d
 %endif

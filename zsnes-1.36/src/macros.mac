@@ -43,6 +43,14 @@ section .text
 %elifdef DOS_INTERNET
 %define NET_INTERNET_CODE 1
 %endif
+; Internet, modem and IPX netplay chosen at run time (WhichRemote): the DOS build with
+; Internet support and the Win32s build.
+%ifdef DOS_INTERNET
+%define MULTI_REMOTE 1
+%endif
+%ifdef ZSNES_W32S
+%define MULTI_REMOTE 1
+%endif
 
 
 %ifdef ELF

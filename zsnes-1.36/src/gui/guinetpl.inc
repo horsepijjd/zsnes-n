@@ -383,7 +383,7 @@ ProcessModem:
     jne .nomanual
     mov byte[ModemProcess],7
     mov dword[ModemPTimer],0
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     ; Over a null-modem cable these carriage returns reach the peer, which
     ; reads byte 13 as a netplay command. Manual mode sends nothing.
     ret
@@ -505,7 +505,7 @@ ProcessModem:
 .noprocess6
     cmp byte[ModemProcess],7
     jne .noprocess7
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     ; A null-modem cable (manual mode) may raise DSR instead of carrier.
     cmp byte[CNetType],12
     jne .checkcarrier
@@ -514,7 +514,7 @@ ProcessModem:
 .checkcarrier
 %endif
     call ModemCheckDCD
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
 .gotcarrier
 %endif
     cmp al,1
@@ -779,7 +779,7 @@ ProcessModem:
     mov byte[pl2neten],2
     mov byte[pl1neten],1
 .noans4
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     ; Null modem started from the command line names its controller.
     cmp byte[CNetType],12
     jne .nonullpads

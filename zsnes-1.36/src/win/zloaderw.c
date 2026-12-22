@@ -143,6 +143,45 @@ WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int iCmdSh
    NetChatFirst=0;
    NetQuitAfter=0;
    //nofile=0;
+#ifdef ZSNES_W32S
+   /* The DOS port's IPX and modem forms (dos/zloader.c), for the Win32s build:
+        /I?xy <nickname> <path>           IPX (either side)
+        /MSxy <nickname> <path>           modem, wait for a call
+        /MCxy <nickname> <path> <number>  modem, dial <number>
+        /MDxy <nickname> <path>           null modem, controller 1
+        /MExy <nickname> <path>           null modem, controller 2
+      With x = L, <path> names a ROM that this side loads for both players. */
+   if ((strptr>2) && (ExtA[0][0]=='/') && (strlen(ExtA[0])>=5) &&
+       (ucase(ExtA[0][1])=='I' || ucase(ExtA[0][1])=='M')){
+     extern char DOSNetRom[29];
+     extern unsigned char DialNumber;
+     const char *slash;
+     char *out;
+     int dial = ucase(ExtA[0][1])=='M' && ucase(ExtA[0][2])=='C';
+     if (!dial || strptr>3) {
+       NetServer = ucase(ExtA[0][1])=='I' ? 3 : dial ? 5 : ucase(ExtA[0][2])=='D' ? 6 : ucase(ExtA[0][2])=='E' ? 7 : 4;
+       NetQuitAfter = ucase(ExtA[0][4])=='Q';
+       out=&NetFilename;
+       strncpy(out,ExtA[2],511);
+       out[511]=0;
+       if (ucase(ExtA[0][3])=='L') {
+         slash=strrchr(out,'\\');
+         if (slash) {
+           strncpy(DOSNetRom,slash+1,sizeof(DOSNetRom)-1);
+           out[slash-out+1]=0;
+         } else {
+           strncpy(DOSNetRom,out,sizeof(DOSNetRom)-1);
+           out[0]=0;
+         }
+       }
+       if (dial) {
+         out=(char *)&DialNumber;
+         strncpy(out,ExtA[3],39);
+         out[39]=0;
+       }
+     }
+   } else
+#endif
    if ((strptr>2) && (ExtA[0][0]=='/') && (strlen(ExtA[0])>=5)){
        //nofile=1;
        if (ucase(ExtA[0][1])=='T') UDPConfig=0;

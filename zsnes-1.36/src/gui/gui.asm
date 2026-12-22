@@ -199,8 +199,10 @@ EXTSYM initipx
 EXTSYM selc0040
 EXTSYM ModemCheckRing
 EXTSYM ModemCheckDCD
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
 EXTSYM ModemCheckCable
+%endif
+%ifdef DOS_INTERNET
 ; Watt-32 address settings in the Internet window (dos/netwatt.c).
 EXTSYM DOSNetMode,DOSNetEffective,DOSNetIP,DOSNetMask,DOSNetGateway,DOSNetDNS,DOSNetApply,DOSNetSaveWattcp,DOSNetLoadWattcp
 %endif
@@ -291,7 +293,7 @@ MenuDat1 db 12,3,1,1,1,1,1,1,1,1,1,0,1,2,0
 MenuDat2 db 8, 3,1,1,0,1,1,1,0,2,0,0
 MenuDat3 db 10, 3,1,1,1,1,0,1,0,1,1,2,0
 MenuDat4 db 2, 3,1,2,0
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
 MenuDat5 db 2, 3,1,2,0
 %else
 MenuDat5 db 1, 3,2,0
@@ -339,7 +341,7 @@ GUICheatMenuData
         db 1,'BROWSE      ',0
         db 1,'SEARCH      ',0
 GUINetPlayMenuData
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
         db 1,'INTERNET    ',0
 %endif
         db 1,'MODEM       ',0
@@ -752,7 +754,7 @@ GUIWindowSlots equ GUIWindowCount
 GUIwinorder times GUIWindowSlots db 0
 GUIwinpos   times GUIWindowSlots db 0
 GUIwinactiv times GUIWindowSlots db 0
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
 NEWSYM DialNumber, times 40 db 0
 NullModemPad db 0               ; controller chosen by /MD (1) or /ME (2)
 %else
@@ -889,7 +891,7 @@ NEWSYM GUIcurrentdir, times 131 db 0
 numdrives dd 26
 curgsval db 0
 SubPalTable times 256 db 1      ; Corresponding Gray Scale Color
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
 NEWSYM WhichRemote, dd 0         ; Modem = 1, IPX = 2, TCP/IP = 4
 %else
 WhichRemote dd 0                ; Modem = 1, IPX = 2, TCP/IP = 4
@@ -1784,12 +1786,14 @@ NEWSYM StartGUI
     mov [pl1p209],eax
 .okayow
 %ifndef __MSDOS__
+%ifndef ZSNES_W32S
     mov dword[GUINetPlayMenuData+1],'INTE'
     mov dword[GUINetPlayMenuData+5],'RNET'
     mov dword[GUINetPlayMenuData+1+14],'----'
     mov dword[GUINetPlayMenuData+5+14],'----'
     mov byte[MenuDat5],0
     mov byte[MenuDat5+1],2
+%endif
 %endif
 ;.notwinport
     ; copy old quickfilename to new quickfilename
@@ -2032,7 +2036,7 @@ NEWSYM StartGUI
 .nofilenamenet
     cmp byte[NetServer],0
     je .noserverclient
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     ; NetServer 3 = IPX, 4 = modem answer, 5 = modem dial, 6 and 7 = null
     ; modem on pad 1 or 2 (DOS command line).
     cmp byte[NetServer],3
@@ -2381,7 +2385,7 @@ NEWSYM StartGUI
     call transfersram
     mov byte[NetChatFirst],0
 .noloadbeforechat
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     ; A DOS IPX or modem command line can name a ROM. Request it through
     ; the normal netplay load once the peers reach the chat window.
     EXTSYM DOSNetRom
@@ -2512,7 +2516,7 @@ NEWSYM StartGUI
     call ProcessModem
     cmp byte[Connected],1
     je near .nomodem
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     ; In manual mode a live cable means the bytes come from the other
     ; emulator. Leave them queued for the ID exchange.
     cmp byte[CNetType],12
@@ -3838,12 +3842,12 @@ GUITryMenuItem:
     jne near .nonet
 ;    cmp byte[GOSPort],3
 ;    je near .win32
-%ifdef __MSDOS__
+%if %isdef(__MSDOS__) || %isdef(ZSNES_W32S)
     cmp byte[CNetType],10
     jae .nomod
     mov byte[CNetType],0
 .nomod
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     ; Rows are INTERNET, MODEM, IPX.
     GUICheckMenuItem 8, 0
     GUICheckMenuItem 8, 1
@@ -4408,8 +4412,8 @@ DisplayMenu:
     jne near .nomenu5
 ;    cmp byte[GOSPort],3
 ;    je near .menu5b
-%ifdef __MSDOS__
-%ifdef DOS_INTERNET
+%if %isdef(__MSDOS__) || %isdef(ZSNES_W32S)
+%ifdef MULTI_REMOTE
     GUIDrawMenuM 140,16,10,3,GUINetPlayMenuData,142,145,22,49,48 ;19+3*10
 %else
     GUIDrawMenuM 140,16,10,2,GUINetPlayMenuData,142,145,22,39,48 ;19+2*10
