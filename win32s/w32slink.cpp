@@ -1193,10 +1193,10 @@ void UpdateVFrame(void)
    while (waveQueued < waveTarget)
    {
       DWORD block = (waveHead + waveQueued) % WAVE_BLOCKS;
-      BYTE *dest = waveData + block * WAVE_BLOCK_BYTES;
+      BYTE *dest = waveData + block * waveBlockBytes;
       DWORD chunk;
 
-      for (chunk = 0; chunk < WAVE_BLOCK_BYTES / (SPCSize*2); chunk++)
+      for (chunk = 0; chunk < waveBlockBytes / (SPCSize*2); chunk++)
       {
       _asm
       {

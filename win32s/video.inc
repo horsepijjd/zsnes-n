@@ -359,10 +359,6 @@ static void PresentFrame()
    ++statFrames;
    DWORD now = timeGetTime();
    if (now - statStart >= 5000) {
-      DWORD nz = 0, k, first = 0;
-      for (k = 0; k < (DWORD)sw * 2 && k < surfMemSize; k += 2) {}
-      for (k = 0; k < surfMemSize / 2; ++k) if (((WORD *)SurfBuf)[k]) { if (!nz) first = ((WORD *)SurfBuf)[k]; ++nz; }
-      W32sTrace("video: surface has %lu non-black pixels, first %04lX, lut[first]=%u", nz, first, (unsigned)lutOut[first]);
       W32sTrace("video: %lu frames in %lu ms, %lu ms in present (%lu ms converting) (%lux%lu -> %dx%d, %d-bit%s)", statFrames, now - statStart,
                 statPresent, statConvert, (DWORD)sw, (DWORD)sh, cw, ch, vidMode, wing.usable ? ", WinG" : "");
       statFrames = 0; statPresent = 0; statConvert = 0; statStart = now;

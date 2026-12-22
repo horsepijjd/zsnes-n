@@ -4,11 +4,13 @@
 // not copy the flag back into the 32-bit header, by the device position. When the device is busy
 // it is opened again every two seconds.
 #define WAVE_BLOCKS 16
-#define WAVE_BLOCK_BYTES 2048
+#define WAVE_BLOCK_MAX 16384
+static DWORD waveBlockBytes = 2048;
 static HWAVEOUT hWave;
 static HGLOBAL hWaveMem;
 static BYTE *waveData;
-static WAVEHDR *waveHdr;
+static WAVEHDR waveHdrStore[WAVE_BLOCKS];
+static WAVEHDR *waveHdr = waveHdrStore;
 static DWORD waveEnd[WAVE_BLOCKS];
 static DWORD waveWritten, waveHead, waveQueued, waveTarget, waveRate, waveAlign, waveTry, waveBlocksOut;
 
@@ -25,9 +27,8 @@ static void CloseWave()
       waveOutClose(hWave);
       hWave = NULL;
    }
-   if (hWaveMem) { GlobalUnlock(hWaveMem); GlobalFree(hWaveMem); hWaveMem = NULL; }
+   if (hWaveMem) { GlobalFree(hWaveMem); hWaveMem = NULL; }
    waveData = NULL;
-   waveHdr = NULL;
    waveQueued = waveHead = 0;
 }
 
@@ -58,13 +59,19 @@ static bool OpenWave()
    MMRESULT r = waveOutOpen(&hWave, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL);
    W32sTrace("sound: waveOutOpen %lu Hz %u channel(s): result %u (%u devices)", waveRate, wfx.nChannels, r, waveOutGetNumDevs());
    if (r != MMSYSERR_NOERROR) { hWave = NULL; return false; }
-   hWaveMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, WAVE_BLOCKS * (WAVE_BLOCK_BYTES + sizeof(WAVEHDR)));
+   hWaveMem = GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT, WAVE_BLOCKS * WAVE_BLOCK_MAX);
    if (!hWaveMem) { waveOutClose(hWave); hWave = NULL; return false; }
-   waveData = (BYTE *)GlobalLock(hWaveMem);
-   waveHdr = (WAVEHDR *)(waveData + WAVE_BLOCKS * WAVE_BLOCK_BYTES);
+   waveData = (BYTE *)hWaveMem;
+   memset(waveHdrStore, 0, sizeof(waveHdrStore));
    waveWritten = waveHead = waveQueued = 0;
-   waveTarget = (wfx.nAvgBytesPerSec / 10 + WAVE_BLOCK_BYTES - 1) / WAVE_BLOCK_BYTES;
-   if (waveTarget < 3) waveTarget = 3;
+   // NT 3.1's Sound Blaster driver stops playing when it is fed 2 KiB blocks (the queue never drains); 8 KiB works.
+   waveBlockBytes = GetPrivateProfileInt("Win32s", "SoundBlock", 0, IniFile());
+   if (!waveBlockBytes) waveBlockBytes = wfx.nAvgBytesPerSec >= 88200 ? 16384 : 8192;
+   if (waveBlockBytes < 512 || waveBlockBytes > WAVE_BLOCK_MAX) waveBlockBytes = 2048;
+   waveBlockBytes -= waveBlockBytes % 512;
+   waveTarget = (wfx.nAvgBytesPerSec / 10 + waveBlockBytes - 1) / waveBlockBytes;
+   if (GetPrivateProfileInt("Win32s", "SoundQueue", 0, IniFile())) waveTarget = GetPrivateProfileInt("Win32s", "SoundQueue", 0, IniFile());
+   if (waveTarget < 2) waveTarget = 2;
    if (waveTarget > WAVE_BLOCKS - 2) waveTarget = WAVE_BLOCKS - 2;
    return true;
 }
@@ -123,17 +130,17 @@ static bool WaveQueue(DWORD block)
 {
    WAVEHDR &h = waveHdr[block];
    memset(&h, 0, sizeof(h));
-   h.lpData = (LPSTR)(waveData + block * WAVE_BLOCK_BYTES);
-   h.dwBufferLength = WAVE_BLOCK_BYTES;
+   h.lpData = (LPSTR)(waveData + block * waveBlockBytes);
+   h.dwBufferLength = waveBlockBytes;
    if (waveOutPrepareHeader(hWave, &h, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) return false;
    if (waveOutWrite(hWave, &h, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
       waveOutUnprepareHeader(hWave, &h, sizeof(WAVEHDR));
       return false;
    }
-   waveWritten += WAVE_BLOCK_BYTES;
+   waveWritten += waveBlockBytes;
    waveEnd[block] = waveWritten;
    ++waveQueued;
-   if (++waveBlocksOut % 400 == 1) W32sTrace("sound: %lu blocks written, %lu queued, %lu bytes played", waveBlocksOut, waveQueued, WavePlayed());
+   if (++waveBlocksOut < 4 || waveBlocksOut % 200 == 1) W32sTrace("sound: %lu blocks written, %lu queued, %lu bytes played", waveBlocksOut, waveQueued, WavePlayed());
    return true;
 }
 

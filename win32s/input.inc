@@ -13,6 +13,18 @@ static void KeyMsg(WPARAM vk, LPARAM lp, bool down)
       // A posted message (test automation) has no scan code.
       scan = (int)MapVirtualKey((UINT)vk, 0);
       switch (vk) {
+         case VK_UP: if (!scan) scan = 0x48; break;
+         case VK_DOWN: if (!scan) scan = 0x50; break;
+         case VK_LEFT: if (!scan) scan = 0x4B; break;
+         case VK_RIGHT: if (!scan) scan = 0x4D; break;
+         case VK_HOME: if (!scan) scan = 0x47; break;
+         case VK_END: if (!scan) scan = 0x4F; break;
+         case VK_PRIOR: if (!scan) scan = 0x49; break;
+         case VK_NEXT: if (!scan) scan = 0x51; break;
+         case VK_INSERT: if (!scan) scan = 0x52; break;
+         case VK_DELETE: if (!scan) scan = 0x53; break;
+      }
+      switch (vk) {
          case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT: case VK_HOME: case VK_END: case VK_PRIOR:
          case VK_NEXT: case VK_INSERT: case VK_DELETE: case VK_DIVIDE: ext = 1; break;
       }
