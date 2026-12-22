@@ -19,7 +19,7 @@ static BYTE *dibMem;
 static DWORD dibMemSize;
 static struct { BITMAPINFOHEADER h; DWORD c[256]; } bmi;
 static BYTE r5[32], g6[64];
-static DWORD statFrames, statStart, statPresent, statLoops;
+static DWORD statFrames, statStart, statPresent, statConvert, statLoops;
 
 static char iniPath[MAX_PATH];
 static const char *IniFile()
@@ -165,7 +165,7 @@ static void VideoSetup()
    RebuildLut();
    W32sTrace("video: display %d bits%s, output %d-bit%s%s", dispBits, palDisplay ? " (palette)" : "", vidMode,
              (vidMode == VID_8 && wing.usable) ? ", WinG" : "", win32s ? ", Win32s" : "");
-   statFrames = 0; statPresent = 0; statStart = GetTickCount();
+   statFrames = 0; statPresent = 0; statConvert = 0; statStart = timeGetTime();
 }
 
 static void RealizeOurPalette(HDC dc, bool background)
@@ -186,12 +186,12 @@ static BYTE *GetDib(DWORD bytes)
 }
 
 // 565 -> 8-bit indices, rows written bottom-up unless the target is top-down.
-static void Convert8(const BYTE *src, int spitch, BYTE *dst, int dpitch, int w, int h, bool bottomUp)
+static void Convert8(const BYTE *src, int spitch, BYTE *dst, int dpitch, int w, int h, bool bottomUp, int kx = 1, int ky = 1)
 {
-   int x, y;
+   int x, y, j;
    for (y = 0; y < h; ++y) {
       const WORD *s = (const WORD *)(src + y * spitch);
-      BYTE *d = dst + (bottomUp ? h - 1 - y : y) * dpitch;
+      BYTE *d = dst + (bottomUp ? (h - 1 - y) * ky : y * ky) * dpitch;
       if (vidDither) {
          static const BYTE thr[4][4] = { {0,8,2,10}, {12,4,14,6}, {3,11,1,9}, {15,7,13,5} };
          const BYTE *t = thr[y & 3];
@@ -210,6 +210,13 @@ static void Convert8(const BYTE *src, int spitch, BYTE *dst, int dpitch, int w, 
          }
          for (; x < w; ++x) d[x] = lutOut[s[x]];
       }
+      if (kx > 1) {
+         for (x = w - 1; x >= 0; --x) {
+            BYTE v = d[x];
+            for (j = 0; j < kx; ++j) d[x * kx + j] = v;
+         }
+      }
+      for (j = 1; j < ky; ++j) memcpy(d + j * dpitch, d, (size_t)w * kx);
    }
 }
 
@@ -238,8 +245,9 @@ static void InitBmi(int w, int h, int bits)
    bmi.h.biCompression = BI_RGB;
 }
 
-static bool PresentWinG(HDC dc, const RECT &client, int sw, int sh)
+static bool PresentWinG(HDC dc, const RECT &client, int sw0, int sh0, int kx, int ky)
 {
+   int sw = sw0 * kx, sh = sh0 * ky;
    if (!wing.usable) return false;
    if (!wing.bitmap || wing.width != sw || wing.height != sh) {
       struct { BITMAPINFOHEADER h; RGBQUAD colors[256]; } info;
@@ -276,7 +284,9 @@ static bool PresentWinG(HDC dc, const RECT &client, int sw, int sh)
       wing.setColors(wing.dc, 0, 256, rgb);
       wing.colorsSet = true;
    }
-   Convert8(SurfBuf, SurfaceX * 2, wing.bits, (sw + 3) & ~3, sw, sh, !wing.topDown);
+   DWORD tb = timeGetTime();
+   Convert8(SurfBuf, SurfaceX * 2, wing.bits, (sw + 3) & ~3, sw0, sh0, !wing.topDown, kx, ky);
+   statConvert += timeGetTime() - tb;
    int dw = client.right - client.left, dh = client.bottom - client.top;
    BOOL done = (dw == sw && dh == sh) ? wing.blit(dc, client.left, client.top, sw, sh, wing.dc, 0, 0)
                                        : wing.stretch(dc, client.left, client.top, dw, dh, wing.dc, 0, 0, sw, sh);
@@ -291,13 +301,19 @@ static void PresentFrame()
    if (!GetClientRect(hMainWindow, &client) || IsRectEmpty(&client)) return;
    int sw = BlitArea.right - BlitArea.left, sh = BlitArea.bottom - BlitArea.top;
    if (sw <= 0 || sh <= 0 || sw > (int)SurfaceX || sh > (int)SurfaceY) return;
-   DWORD t0 = GetTickCount();
+   DWORD t0 = timeGetTime(), tc = 0, tb;
    HDC dc = GetDC(hMainWindow);
    if (!dc) return;
    SetStretchBltMode(dc, COLORONCOLOR);
    RealizeOurPalette(dc, false);
    int cw = client.right, ch = client.bottom;
-   if (vidMode == VID_8 && PresentWinG(dc, client, sw, sh)) {
+   int kx = 1, ky = 1;
+   if (vidMode == VID_8 && cw >= sw && ch >= sh && cw % sw == 0 && ch % sh == 0) {
+      // Whole-number zoom: replicate the pixels while converting, then copy 1:1 (a GDI stretch is slow).
+      kx = cw / sw; ky = ch / sh;
+      if (kx > 4 || ky > 4) kx = ky = 1;
+   }
+   if (vidMode == VID_8 && PresentWinG(dc, client, sw, sh, kx, ky)) {
    } else if (vidMode == VID_16) {
       InitBmi(SurfaceX, -sh, 16);
       bmi.h.biCompression = BI_BITFIELDS;
@@ -312,21 +328,21 @@ static void PresentFrame()
       int pitch = (sw * 3 + 3) & ~3;
       BYTE *bits = GetDib(pitch * sh);
       if (bits) {
-         Convert24(SurfBuf, SurfaceX * 2, bits, pitch, sw, sh);
+         tb = timeGetTime(); Convert24(SurfBuf, SurfaceX * 2, bits, pitch, sw, sh); tc = timeGetTime() - tb;
          InitBmi(sw, sh, 24);
          StretchDIBits(dc, 0, 0, cw, ch, 0, 0, sw, sh, bits, (BITMAPINFO*)&bmi, DIB_RGB_COLORS, SRCCOPY);
       }
    } else {
-      int pitch = (sw + 3) & ~3, i;
-      BYTE *bits = GetDib(pitch * sh);
+      int pitch = (sw * kx + 3) & ~3, i;
+      BYTE *bits = GetDib(pitch * sh * ky);
       if (bits) {
-         Convert8(SurfBuf, SurfaceX * 2, bits, pitch, sw, sh, true);
-         InitBmi(sw, sh, 8);
+         tb = timeGetTime(); Convert8(SurfBuf, SurfaceX * 2, bits, pitch, sw, sh, true, kx, ky); tc = timeGetTime() - tb;
+         InitBmi(sw * kx, sh * ky, 8);
          bmi.h.biClrUsed = 256;
          if (palDisplay) {
             WORD *idx = (WORD *)bmi.c;
             for (i = 0; i < 256; ++i) idx[i] = (WORD)(i < 216 ? i : 0);
-            StretchDIBits(dc, 0, 0, cw, ch, 0, 0, sw, sh, bits, (BITMAPINFO*)&bmi, DIB_PAL_COLORS, SRCCOPY);
+            StretchDIBits(dc, 0, 0, cw, ch, 0, 0, sw * kx, sh * ky, bits, (BITMAPINFO*)&bmi, DIB_PAL_COLORS, SRCCOPY);
          } else {
             for (i = 0; i < 256; ++i) {
                DWORD c = i < 216 ? ((DWORD)((i / 36) * 51) << 16) | ((DWORD)(((i / 6) % 6) * 51) << 8) | (DWORD)((i % 6) * 51) : 0;
@@ -334,22 +350,22 @@ static void PresentFrame()
                ((RGBQUAD*)bmi.c)[i].rgbRed = (BYTE)(c >> 16); ((RGBQUAD*)bmi.c)[i].rgbGreen = (BYTE)(c >> 8);
                ((RGBQUAD*)bmi.c)[i].rgbBlue = (BYTE)c; ((RGBQUAD*)bmi.c)[i].rgbReserved = 0;
             }
-            StretchDIBits(dc, 0, 0, cw, ch, 0, 0, sw, sh, bits, (BITMAPINFO*)&bmi, DIB_RGB_COLORS, SRCCOPY);
+            StretchDIBits(dc, 0, 0, cw, ch, 0, 0, sw * kx, sh * ky, bits, (BITMAPINFO*)&bmi, DIB_RGB_COLORS, SRCCOPY);
          }
       }
    }
    ReleaseDC(hMainWindow, dc);
-   statPresent += GetTickCount() - t0;
+   statPresent += timeGetTime() - t0; statConvert += tc;
    ++statFrames;
-   DWORD now = GetTickCount();
+   DWORD now = timeGetTime();
    if (now - statStart >= 5000) {
       DWORD nz = 0, k, first = 0;
       for (k = 0; k < (DWORD)sw * 2 && k < surfMemSize; k += 2) {}
       for (k = 0; k < surfMemSize / 2; ++k) if (((WORD *)SurfBuf)[k]) { if (!nz) first = ((WORD *)SurfBuf)[k]; ++nz; }
       W32sTrace("video: surface has %lu non-black pixels, first %04lX, lut[first]=%u", nz, first, (unsigned)lutOut[first]);
-      W32sTrace("video: %lu frames in %lu ms, %lu ms in present (%lux%lu -> %dx%d, %d-bit)", statFrames, now - statStart,
-                statPresent, (DWORD)sw, (DWORD)sh, cw, ch, vidMode);
-      statFrames = 0; statPresent = 0; statStart = now;
+      W32sTrace("video: %lu frames in %lu ms, %lu ms in present (%lu ms converting) (%lux%lu -> %dx%d, %d-bit%s)", statFrames, now - statStart,
+                statPresent, statConvert, (DWORD)sw, (DWORD)sh, cw, ch, vidMode, wing.usable ? ", WinG" : "");
+      statFrames = 0; statPresent = 0; statConvert = 0; statStart = now;
    }
 }
 

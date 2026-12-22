@@ -35,7 +35,7 @@ function Build-Win32sWolfSSL([string]$Source, [string]$Build, [string]$Deps) {
     if ($text -notmatch '(?m)^C_FLAGS = -Wall ' -or $text -notmatch '(?m)^C_INCLUDES = ') {
         throw 'The wolfSSL CMake flags changed. Review the VC6 adaptation.'
     }
-    $text = $text -replace '(?m)^C_FLAGS = -Wall ','C_FLAGS = ' -replace '(?m)^C_INCLUDES = ',"C_INCLUDES = -I$override "
+    $text = $text -replace '(?m)^C_FLAGS = -Wall ','C_FLAGS = ' -replace '(?m) -MD\s*$',' ' -replace '(?m)^C_INCLUDES = ',"C_INCLUDES = -I$override "
     [IO.File]::WriteAllText($flags, $text)
     Invoke-Checked $CMake @('--build',$Build,'--target','wolfssl')
 }

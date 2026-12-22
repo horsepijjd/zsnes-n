@@ -121,10 +121,23 @@ static int NetStartup(void)
 {
     WSADATA data;
     WORD version = MAKEWORD(2,2);
+#ifdef ZSNES_W32S
+    /* Win32s and Windows NT 3.1 only have Winsock 1.1 (WSOCK32): everything ZSNES uses is in it. */
+    if (WSAStartup(version, &data) == 0) {
+        if (data.wVersion == version) return 0;
+        WSACleanup();
+    }
+    version = MAKEWORD(1,1);
+    if (WSAStartup(version, &data)) return -1;
+    if (LOBYTE(data.wVersion) == 1 && HIBYTE(data.wVersion) >= 1) return 0;
+    WSACleanup();
+    return -1;
+#else
     if (WSAStartup(version, &data)) return -1;
     if (data.wVersion == version) return 0;
     WSACleanup();
     return -1;
+#endif
 }
 static void NetCleanup(void) { WSACleanup(); }
 static int NetSocketError(void) { return WSAGetLastError(); }
