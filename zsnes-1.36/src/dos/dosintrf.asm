@@ -54,6 +54,9 @@ EXTSYM pl1contrl,pl2contrl,pl3contrl,pl4contrl,pl5contrl
 EXTSYM BufferSizeW,BufferSizeB,ProcessSoundBuffer
 EXTSYM TCPIPPortNum
 EXTSYM V8Mode,GrayscaleMode
+%ifdef ZSNES_137N
+EXTSYM DOSSndSystemInit,DOSSndStart,DOSSndStop,DOSSndPump
+%endif
 ;    EXTSYM InitTCP
 ;    EXTSYM StartServer
 ;    EXTSYM InitTCP
@@ -85,6 +88,13 @@ SECTION .bss
 
 NEWSYM OSPort, resb 1
 
+%ifdef ZSNES_137N
+SECTION .data
+; Sound output device (SoundDevice in zsnes.cfg, values in dos/sndcard.h)
+; and which detected PCI card to use (0 = first).
+NEWSYM SoundDevice, db 0
+NEWSYM SoundCardIndex, db 0
+%endif
 
 SECTION .text
 
@@ -145,7 +155,15 @@ NEWSYM SystemInit
     call ccmdline
     call tparms
     call preparedir
+%ifdef ZSNES_137N
+    ; Opens the configured output device. For Sound Blaster this parses
+    ; BLASTER through getblaster as before.
+    pushad
+    call DOSSndSystemInit
+    popad
+%else
     call getblaster                     ; get set blaster environment
+%endif
     cmp byte[Force8b],1
     jne .noforce8b
     mov byte[SBHDMA],0
@@ -772,6 +790,10 @@ NEWSYM InitPreGame   ; Executes before starting/continuing a game
     je .nosound
     cmp byte[DSPDisable],1
     je .nosound
+%ifdef ZSNES_137N
+    cmp byte[SoundDevice],0
+    jne .nosound
+%endif
     mov ax,204h
     mov bl,[SBInt]
     int 31h
@@ -789,6 +811,10 @@ NEWSYM SetupPreGame   ; Executes after pre-game init, can execute multiple
     je near .nosound2
     cmp byte[DSPDisable],1
     je near .nosound2
+%ifdef ZSNES_137N
+    cmp byte[SoundDevice],0
+    jne near .nosound2
+%endif
 
     ; Turn off IRQ through controller
     cli
@@ -841,6 +867,19 @@ NEWSYM SetupPreGame   ; Executes after pre-game init, can execute multiple
     int 31h
     jc near interror
     call init60hz               ; Set timer to 60/50Hz
+%ifdef ZSNES_137N
+    ; Other devices start after the game timer, because the PC speaker and
+    ; LPT DAC take over its interrupt.
+    cmp byte[soundon],0
+    je .nofs2
+    cmp byte[DSPDisable],1
+    je .nofs2
+    cmp byte[SoundDevice],0
+    je .nofs2
+    pushad
+    call DOSSndStart
+    popad
+%endif
 .nofs2
     sti
     ret
@@ -870,6 +909,15 @@ NEWSYM DeInitPostGame           ; Called after game is ended
     je .nosoundb
     cmp byte[DSPDisable],1
     je .nosoundb
+%ifdef ZSNES_137N
+    cmp byte[SoundDevice],0
+    je .sbdeinit
+    pushad
+    call DOSSndStop
+    popad
+    ret
+.sbdeinit
+%endif
     call DeInitSPC
     mov cx,[oldhandSBs]
     mov edx,[oldhandSBo]
@@ -1608,6 +1656,12 @@ NEWSYM StartSound
 
 
 NEWSYM SoundProcess     ; This function is called ~60 times/s at full speed
+%ifdef ZSNES_137N
+    ; Feeds the devices other than Sound Blaster (dos/sndcard.c).
+    pushad
+    call DOSSndPump
+    popad
+%endif
     cmp byte[OSPort],1  ; Do not call in the dos port
 ;    ja .notdos
 .nosound

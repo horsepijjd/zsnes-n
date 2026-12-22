@@ -131,6 +131,11 @@ EXTSYM cfgecho,Surround,SoundBufEn
 EXTSYM echobuf,ENVDisable
 EXTSYM LowPassFilterType
 EXTSYM NoiseDisTemp
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+EXTSYM DOSSndConfigure
+%endif
+%endif
 
 NEWSYM DspProcAsmStart
 
@@ -415,7 +420,13 @@ NEWSYM BufferSizes, dw 320, 320, 500, 900, 400, 750, 750
 NEWSYM SoundSpeeds, db 131, 165, 211, 233, 193, 225, 235 ; 8khz,11khz,22khz,44khz
 NEWSYM SoundSpeedt, db 193, 210, 233                     ; 8khz,11khz,22khz
 NEWSYM SBToSPCSpeeds, dd 8000,10989,22222,43478,15874,32258,48000
+%ifdef ZSNES_137N
+; The SB16 DSP plays at most 44100 Hz (DOSBox-X clamps 48000 to 45454), so
+; 48000 renders and plays at 44100 to keep the pitch.
+NEWSYM SBToSPCSpeeds2, dd 8192,11289,22579,45158,16384,32768,44100
+%else
 NEWSYM SBToSPCSpeeds2, dd 8192,11289,22579,45158,16384,32768,48000
+%endif
 NEWSYM NumofSPCBlock, dd 626,456,228,114,314,156,104
 NEWSYM SPCBlockNum, dd 0
 NEWSYM NoiseSpeeds
@@ -558,6 +569,32 @@ NEWSYM AdjustFrequency
       jnz .intrploopb
 .notgaussian
 
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+      ; Devices other than Sound Blaster report the rate they render at.
+      ; The rate reaches SBToSPC through the same RaisePitch scaling as the
+      ; Sound Blaster 16, so the pitch matches it at each setting.
+      pushad
+      call DOSSndConfigure
+      mov [.devrate],eax
+      popad
+      cmp dword[.devrate],0
+      je near .sbrates
+      mov eax,[SoundQuality]
+      mov ebx,[NumofSPCBlock+eax*4]
+      cmp byte[StereoSound],1
+      jne .devmono
+      shr ebx,1
+.devmono
+      mov [SPCBlockNum],ebx
+      mov eax,[.devrate]
+      jmp .not16bit
+SECTION .bss
+.devrate resd 1
+SECTION .text
+.sbrates
+%endif
+%endif
 
       cmp byte[StereoSound],1
       jne .nostereo8b

@@ -31,6 +31,12 @@ EXTSYM newengen,per2exec,pl1Ak,pl1Bk,pl1Lk,pl1Rk,pl1Xk,pl1Yk
 EXTSYM pl1contrl,pl1downk,pl1leftk,pl1rightk,scanlines,soundon
 EXTSYM spcon,vsyncon,Open_File,Read_File
 EXTSYM Create_File,Write_File,Close_File
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+EXTSYM SoundDevice,SoundCardIndex
+EXTSYM SoundCfgSB,SoundCfgGUS,SoundCfgWSS,SoundCfgLPT
+%endif
+%endif
 %ifdef __LINUX__
 ; if TextFile==0, zlib functions aren't used
 ; useful to save the config file
@@ -85,6 +91,25 @@ SECTION .text
 %3
 %endmacro
 
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+; Copies the value of keyword %1 into buffer %2 (at most %3 characters).
+%macro SoundCfgString 4
+    mov ecx,[.strlena]
+    cmp ecx,[%1]
+    jne %4
+    mov edx,%1+4
+    mov eax,.stringa
+    call .cmpstr
+    cmp bl,1
+    je %4
+    mov ebx,%2
+    mov ecx,%3
+    call .getstring
+%4
+%endmacro
+%endif
+%endif
 %macro checkitemcfg2 3
     cmp al,%1
     jne %3
@@ -378,6 +403,12 @@ NEWSYM DOScreatenewcfg
     checkitemcfg 't', [pl12s34],.checkt
     checkitemcfg 'u', [cfgdontsave],.checku
     checkitemcfg 'v', [cfgreinittime],.checkv
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+    checkitemcfg 'o', [SoundDevice],.checko
+    checkitemcfg '@', [SoundCardIndex],.checkat
+%endif
+%endif
 %ifdef DOS_INTERNET
     ; Internet netplay addresses (dos/netwatt.c).
     cmp al,'w'
@@ -401,6 +432,19 @@ NEWSYM DOScreatenewcfg
     je .insertstring
     mov ebx,DOSNetDNS
     cmp al,'!'
+    je .insertstring
+    ; Sound device settings (dos/sndcfg.c).
+    mov ebx,SoundCfgSB
+    cmp al,'#'
+    je .insertstring
+    mov ebx,SoundCfgGUS
+    cmp al,'$'
+    je .insertstring
+    mov ebx,SoundCfgWSS
+    cmp al,'&'
+    je .insertstring
+    mov ebx,SoundCfgLPT
+    cmp al,'*'
     je .insertstring
 %endif
     jmp .loop
@@ -750,6 +794,34 @@ db '; Force 8-bit sound on  (1 = Yes, 0 = No)',13,10
 db '',13,10
 db 'Force8bit = %c',13,10
 db '',13,10
+%ifdef ZSNES_137N
+db '; Sound output device',13,10
+db ';   0 = Sound Blaster family, ESS and compatibles (SET BLASTER)',13,10
+db ';   1 = PCI sound card through the MPXPLAY drivers: Intel HD Audio,',13,10
+db ';       AC97 (Intel ICH, nForce, SiS 7012, VIA, CS5535), SB Live!/Audigy,',13,10
+db ';       SB Live! 24-bit/Audigy LS, X-Fi, Ensoniq/SB PCI, CMI8338/8738,',13,10
+db ';       CS4281, Yamaha YMF7xx, Trident 4DWave, ALS4000, C-Media Oxygen,',13,10
+db ';       ESS Allegro/Maestro 3 and EMU10K1X',13,10
+db ';   2 = PC speaker  3 = LPT DAC (Covox, Disney Sound Source) on LPT1',13,10
+db ';   4 = Gravis Ultrasound (SET ULTRASND)  5 = Windows Sound System',13,10
+db '',13,10
+db 'SoundDevice = %o',13,10
+db '',13,10
+db '; PCI sound card to use when several are detected (0 = first)',13,10
+db '',13,10
+db 'SoundCardIndex = %@',13,10
+db '',13,10
+db '; Device settings from Config > Sound > CONFIG. Empty values use the',13,10
+db '; BLASTER and ULTRASND variables or automatic detection.',13,10
+db ';   SoundBlaster = A220 I5 D1 H5 T6   UltraSound = 240,3,3,5,5',13,10
+db ';   WSSConfig = 530,3 (port, DMA)     LPTPort = 378 or LPT2',13,10
+db '',13,10
+db 'SoundBlaster = %#',13,10
+db 'UltraSound = %$',13,10
+db 'WSSConfig = %&',13,10
+db 'LPTPort = %*',13,10
+db '',13,10
+%endif
 %endif
 db '; Disable Echo  (1 = Yes, 0 = No)',13,10
 db '',13,10
@@ -1234,7 +1306,68 @@ NEWSYM getcfg
     je .nostr3
     call .getreinit
 .nostr3
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+    mov ecx,[.strlena]
+    cmp ecx,[.str4]
+    jne .nostr4
+    mov edx,.str4+4
+    mov eax,.stringa
+    call .cmpstr
+    cmp bl,1
+    je .nostr4
+    mov ebx,SoundDevice
+    mov dl,5
+    call .getsmallnum
+.nostr4
+    mov ecx,[.strlena]
+    cmp ecx,[.str5]
+    jne .nostr5
+    mov edx,.str5+4
+    mov eax,.stringa
+    call .cmpstr
+    cmp bl,1
+    je .nostr5
+    mov ebx,SoundCardIndex
+    mov dl,9
+    call .getsmallnum
+.nostr5
+    SoundCfgString .str6,SoundCfgSB,31,.nostr6
+    SoundCfgString .str7,SoundCfgGUS,31,.nostr7
+    SoundCfgString .str8,SoundCfgWSS,15,.nostr8
+    SoundCfgString .str9,SoundCfgLPT,7,.nostr9
+%endif
+%endif
     ret
+
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+; Copies .stringb into buffer [ebx] of ecx bytes plus the terminator.
+.getstring
+    mov esi,.stringb
+    cmp ecx,[.strlenb]
+    jb .stringlen
+    mov ecx,[.strlenb]
+.stringlen
+    mov edi,ebx
+    rep movsb
+    mov byte[edi],0
+    ret
+
+; Stores a one-digit value from .stringb at [ebx] when it is at most dl.
+.getsmallnum
+    cmp dword[.strlenb],1
+    jne .nosmallnum
+    mov al,[.stringb]
+    sub al,'0'
+    jb .nosmallnum
+    cmp al,dl
+    ja .nosmallnum
+    mov [ebx],al
+.nosmallnum
+    ret
+%endif
+%endif
 
 .cmpstr
     xor bl,bl
@@ -2086,6 +2219,22 @@ SECTION .data
       db 'DONTSAVE'
 .str3 dd 10
       db 'REINITTIME'
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+.str4 dd 11
+      db 'SOUNDDEVICE'
+.str5 dd 14
+      db 'SOUNDCARDINDEX'
+.str6 dd 12
+      db 'SOUNDBLASTER'
+.str7 dd 10
+      db 'ULTRASOUND'
+.str8 dd 9
+      db 'WSSCONFIG'
+.str9 dd 7
+      db 'LPTPORT'
+%endif
+%endif
 .usespace db 0
 
 SECTION .text

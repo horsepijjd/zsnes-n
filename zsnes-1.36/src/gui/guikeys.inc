@@ -443,6 +443,10 @@ GUIgetcurrentinput:
     cmp ebx,11
     je near GUIAboutKeys
 %endif
+%ifdef SOUND_CFG_WINDOW
+    cmp ebx,SoundCfgWindow
+    je near GUISoundCfgKeys
+%endif
 %ifdef ZSNES_139N
     cmp ebx,CryptoWindow
     je near GUICryptoKeys
@@ -1335,6 +1339,16 @@ GUIVideoKeys:
     ret
 
 GUISoundKeys:
+%ifdef SOUND_CFG_WINDOW
+    ; Up and down move the highlight in the output device list.
+    cmp al,72
+    je .devlist
+    cmp al,80
+    jne .nodevlist
+.devlist
+    PadList 6,GUISoundDevCurs,GUISoundDevView,GUISoundDevCount,SoundDevRows
+.nodevlist
+%endif
     cmp dh,'a'
     jb .nocap
     cmp dh,'z'
@@ -1346,10 +1360,12 @@ GUISoundKeys:
     xor byte[cfgsoundon],1
 .notenablesound
 %ifdef __MSDOS__
+%ifndef SOUND_CFG_WINDOW
     cmp dh,'F'
     jne .notforce8b
     xor byte[cfgforce8b],1
 .notforce8b
+%endif
 %endif
     cmp dh,'S'
     jne .notstereo
@@ -1419,6 +1435,19 @@ GUISoundKeys:
     je .nohiqualityfilter
     GUIkeystoggleoptn byte[LowPassFilterType],3
 .nohiqualityfilter
+%endif
+%ifdef SOUND_CFG_WINDOW
+    ; T = SET, O = CONFIG
+    cmp dh,'T'
+    jne .noset
+    mov byte[GUICBHold],SoundSetButton
+    jmp ProcessMouseButtons.activate
+.noset
+    cmp dh,'O'
+    jne .noconfig
+    mov byte[GUICBHold],SoundConfigButton
+    jmp ProcessMouseButtons.activate
+.noconfig
 %endif
     ret
 

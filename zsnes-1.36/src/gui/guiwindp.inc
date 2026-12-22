@@ -2173,6 +2173,43 @@ GUIcurrentvideoviewloc dd 0
 GUIcurrentvideocursloc dd 0
 
 
+%ifdef SOUND_CFG_WINDOW
+SoundDevRows equ 4
+SoundSetButton equ 97
+SoundConfigButton equ 98
+SoundDetectButton equ 99
+SoundResetButton equ 100
+
+; Draws list row %1. The device in use is drawn in the heading colour.
+%macro SoundDevRow 1
+    mov eax,[GUISoundDevView]
+    add eax,%1
+    cmp eax,[GUISoundDevCount]
+    jae near %%skip
+    mov ecx,[GUISoundDevNames+eax*4]
+    mov [GUITemp],ecx
+    mov cl,221
+    cmp byte[GUIWincoladd],0
+    je %%normal
+    mov cl,222
+%%normal
+    cmp al,[SoundDevice]
+    jne %%notactive
+    mov cl,163
+    cmp byte[GUIWincoladd],0
+    je %%notactive
+    mov cl,164
+%%notactive
+    mov [GUISoundDevColor],cl
+    mov byte[GUItextcolor],223
+    GUIOuttextwin2 6,133,28+%1*8,[GUITemp]
+    mov al,[GUISoundDevColor]
+    mov [GUItextcolor],al
+    GUIOuttextwin2 6,132,27+%1*8,[GUITemp]
+%%skip
+%endmacro
+%endif
+
 DisplayGUISound:
     ; Enable Sound/Sampling Rate/Stereo/Sound Buffering/Volume
     GUIDrawWindowBox 6,GUISoundDisp
@@ -2189,7 +2226,9 @@ DisplayGUISound:
 ;    cmp byte[OSPort],3
 ;    je near .win32b
 %ifdef __MSDOS__
+%ifndef SOUND_CFG_WINDOW
     GUIOuttextwin2u 6,116,26,GUISoundText1b,0
+%endif
     GUIOuttextwin2u 6,26,44,GUISoundText2b,1
 %endif
 ;.win32b
@@ -2217,7 +2256,9 @@ DisplayGUISound:
 ;    cmp byte[OSPort],3
 ;    je near .win32c
 %ifdef __MSDOS__
+%ifndef SOUND_CFG_WINDOW
     GUIOuttextwin2 6,115,25,GUISoundText1b
+%endif
     GUIOuttextwin2 6,25,43,GUISoundText2b
 %endif
 ;.win32c
@@ -2263,12 +2304,14 @@ DisplayGUISound:
 .nocheckbox
     GUIDisplayIconWin 6,11,21,[GUITemp]
 %ifdef __MSDOS__
+%ifndef SOUND_CFG_WINDOW
     mov dword[GUITemp],GUIIconDataCheckBoxUC
     cmp byte[cfgforce8b],0
     je .nocheckbox0
     mov dword[GUITemp],GUIIconDataCheckBoxC
 .nocheckbox0
     GUIDisplayIconWin 6,102,21,[GUITemp]
+%endif
 %endif
     mov dword[GUITemp],GUIIconDataCheckBoxUC
     cmp byte[cfgStereoSound],0
@@ -2425,7 +2468,189 @@ DisplayGUISound:
     mov byte[GUItextcolor],222
 .zero5
     GUIOuttextwin2 6,118,88,[GUITemp]
+%ifdef SOUND_CFG_WINDOW
+    ; Output device list. T = SET, O = CONFIG.
+    mov al,[GUIWincol]
+    mov byte[GUItextcolor],al
+    GUIOuttextwin2 6,129,16,GUISoundTextO
+    mov byte[GUItextcolor],163
+    cmp byte[GUIWincoladd],0
+    je .zero6
+    mov byte[GUItextcolor],164
+.zero6
+    GUIOuttextwin2 6,128,15,GUISoundTextO
+    DrawGUIWinBox 6,129,24,174,59,167
+    DrawSlideBarWin 6,176,32,[GUISoundDevView],[GUISoundDevCount],SoundDevRows,20,GUISoundDevStA
+    cmp byte[GUICHold],40
+    jne .noholda
+    add byte[GUIWincoladd],3
+.noholda
+    GUIDisplayIconWin 6,176,24,GUIIconDataUpArrow
+    cmp byte[GUICHold],40
+    jne .noholdb
+    sub byte[GUIWincoladd],3
+.noholdb
+    cmp byte[GUICHold],41
+    jne .noholdc
+    add byte[GUIWincoladd],3
+.noholdc
+    GUIDisplayIconWin 6,176,52,GUIIconDataDownArrow
+    cmp byte[GUICHold],41
+    jne .noholdd
+    sub byte[GUIWincoladd],3
+.noholdd
+    mov ebx,[GUISoundDevCurs]
+    sub ebx,[GUISoundDevView]
+    cmp ebx,SoundDevRows-1
+    ja .nodevcursor
+    lea ebx,[ebx*8+26]
+    DrawGUIWinBox2 6,129,174,7,224
+.nodevcursor
+    SoundDevRow 0
+    SoundDevRow 1
+    SoundDevRow 2
+    SoundDevRow 3
+    ; Border, as in the video mode list
+    mov dword[GUIWincol],148+10
+    cmp byte[cwindrawn],1
+    jne .noone2
+    mov dword[GUIWincol],148+5
+.noone2
+    cmp byte[cwindrawn],0
+    jne .nozero2
+    mov dword[GUIWincol],148
+.nozero2
+    mov dl,[GUIWincol]
+    DrawGUIWinBox 6,129,23,174,23,dl
+    mov dl,[GUIWincol]
+    add dl,1
+    DrawGUIWinBox 6,128,24,127,59,dl
+    mov dl,[GUIWincol]
+    add dl,4
+    DrawGUIWinBox 6,129,60,174,60,dl
+    mov byte[GUItextcolor],217
+    cmp byte[GUIWincoladd],0
+    je .zero7
+    mov byte[GUItextcolor],211
+.zero7
+    DrawGUIButton 6,129,62,183,72,GUISoundSetText,SoundSetButton,14,0,2
+    DrawGUIButton 6,129,75,183,85,GUISoundConfigText,SoundConfigButton,5,0,1
+%endif
     ret
+
+%ifdef SOUND_CFG_WINDOW
+GUISoundDevColor db 0
+GUISoundDevStA dd 0,0,0
+GUISoundDevView dd 0
+GUISoundDevCurs dd 0
+GUISoundDevCount dd 6
+GUISoundTextO db 'OUTPUT :',0
+GUISoundSetText db 'SET',0
+GUISoundConfigText db 'CONFIG',0
+GUISoundDev0 db 'SB/AUTO',0
+GUISoundDev1 db 'PCI',0
+GUISoundDev2 db 'SPEAKER',0
+GUISoundDev3 db 'LPT DAC',0
+GUISoundDev4 db 'GUS',0
+GUISoundDev5 db 'WSS',0
+GUISoundDevNames dd GUISoundDev0,GUISoundDev1,GUISoundDev2,GUISoundDev3
+                 dd GUISoundDev4,GUISoundDev5
+
+; Settings window for one device (dos/sndcfg.c supplies the text).
+; Text in the colours of the Sound window's switches.
+%macro SoundCfgText 3
+    mov al,217
+    cmp byte[GUIWincoladd],0
+    je %%zero
+    mov al,211
+%%zero
+    sub al,15
+    mov [GUItextcolor],al
+    GUIOuttextwin2 SoundCfgWindow,%1+1,%2+1,%3
+    add byte[GUItextcolor],15
+    GUIOuttextwin2 SoundCfgWindow,%1,%2,%3
+%endmacro
+
+; Text in the colours of a value box.
+%macro SoundCfgValueText 3
+    mov byte[GUItextcolor],223
+    GUIOuttextwin2 SoundCfgWindow,%1+1,%2+1,%3
+    mov byte[GUItextcolor],221
+    cmp byte[GUIWincoladd],0
+    je %%zero
+    mov byte[GUItextcolor],222
+%%zero
+    GUIOuttextwin2 SoundCfgWindow,%1,%2,%3
+%endmacro
+
+; Calls C function %1 with argument %2 and keeps the string in GUITemp.
+%macro SoundCfgString 2
+    pushad
+    push dword %2
+    call %1
+    add esp,4
+    mov [GUITemp],eax
+    popad
+%endmacro
+
+%macro SoundCfgRow 1
+    cmp dword[SoundCfgRowCount],%1
+    jbe near %%skip
+    SoundCfgString SndCfgLabel,%1
+    SoundCfgText 8,(SoundCfgRowY+2+%1*SoundCfgRowStep),[GUITemp]
+    DrawGUIWinBox SoundCfgWindow,SoundCfgValueX,(SoundCfgRowY+%1*SoundCfgRowStep),SoundCfgValueRight,(SoundCfgRowY+8+%1*SoundCfgRowStep),167
+    SoundCfgString SndCfgValue,%1
+    SoundCfgValueText (SoundCfgValueX+4),(SoundCfgRowY+2+%1*SoundCfgRowStep),[GUITemp]
+%%skip
+%endmacro
+
+SoundCfgRowCount dd 0
+GUISoundCfgDisp db 'DEVICE CONFIG',0
+GUISoundCfgDetect db 'DETECT',0
+
+DisplaySoundCfgWindow:
+    GUIDrawWindowBox SoundCfgWindow,GUISoundCfgDisp
+    pushad
+    call SndCfgTitle
+    mov [GUITemp],eax
+    call SndCfgRows
+    mov [SoundCfgRowCount],eax
+    popad
+    ; Device name in the heading colours
+    mov al,[GUIWincol]
+    mov byte[GUItextcolor],al
+    GUIOuttextwin2 SoundCfgWindow,7,15,[GUITemp]
+    mov byte[GUItextcolor],163
+    cmp byte[GUIWincoladd],0
+    je .headzero
+    mov byte[GUItextcolor],164
+.headzero
+    GUIOuttextwin2 SoundCfgWindow,6,14,[GUITemp]
+    SoundCfgRow 0
+    SoundCfgRow 1
+    SoundCfgRow 2
+    SoundCfgRow 3
+    SoundCfgRow 4
+    SoundCfgRow 5
+    ; D = DETECT, R = the reset button
+    mov byte[GUItextcolor],217
+    cmp byte[GUIWincoladd],0
+    je .buttonzero
+    mov byte[GUItextcolor],211
+.buttonzero
+    DrawGUIButton SoundCfgWindow,6,SoundCfgButtonY,55,SoundCfgButtonBottom,GUISoundCfgDetect,SoundDetectButton,3,0,0
+    SoundCfgString SndCfgResetLabel,0
+    mov eax,[GUITemp]
+    cmp byte[eax],0
+    je .noreset
+    DrawGUIButton SoundCfgWindow,60,SoundCfgButtonY,141,SoundCfgButtonBottom,[GUITemp],SoundResetButton,0,0
+.noreset
+    SoundCfgString SndCfgStatus,0
+    SoundCfgValueText 6,SoundCfgStatusY,[GUITemp]
+    SoundCfgString SndCfgStatus,1
+    SoundCfgValueText 6,(SoundCfgStatusY+8),[GUITemp]
+    ret
+%endif
 
 GUISoundText1 db 'ENABLE SOUND',0
 GUISoundText1b db 'FORCE 8-BIT',0
@@ -5588,7 +5813,7 @@ CartOption db 'ROM XFER',0
     GUIOuttextwin2 11,158+%1,14+%1,HolidayOn
     GUIOuttextwin2 11,172+%1,14+%1,HolidayOff
     MnemonicShadow %1,11,111+%1,26+%1,SantaOption,0
-    MnemonicShadow %1,11,75+%1,38+%1,AprilOption,0
+    MnemonicShadow %1,11,75+%1,38+%1,AprilOption,6
 %endmacro
 %endif
 

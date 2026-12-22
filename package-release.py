@@ -21,6 +21,8 @@ def build_info(target, files):
         dependencies.append("wolfssl")
     if "CURL-LICENSE.txt" in files:
         dependencies.append("curl")
+    if "SBEMU-LICENSE.txt" in files:
+        dependencies.append("sbemu")
     pins = []
     for dependency in dependencies:
         pin = subprocess.check_output(

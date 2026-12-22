@@ -1,11 +1,11 @@
 {
   "name": "zsnes-n",
-  "version": "1.39N1",
+  "version": "1.39N2",
   "target_versions": {
-    "windows-x86": "1.39N1",
-    "windows-x86-vc6": "1.39N1",
-    "dos-x86": "1.39N1",
-    "linux-i386": "1.39N1"
+    "windows-x86": "1.39N2",
+    "windows-x86-vc6": "1.39N2",
+    "dos-x86": "1.39N2",
+    "linux-i386": "1.39N2"
   },
   "docs": {
     "README.md": "README.md",
@@ -49,7 +49,9 @@
       "dos/zs139pm.exe": "build/dos/zs139pm.exe",
       "zsnes-1.39N/README.md": "zsnes-1.39N/README.md",
       "WOLFSSL-LICENSE.txt": "third_party/wolfssl/COPYING",
-      "CURL-LICENSE.txt": "third_party/curl/COPYING"
+      "CURL-LICENSE.txt": "third_party/curl/COPYING",
+      "SBEMU-LICENSE.txt": "third_party/sbemu/COPYING",
+      "MPXPLAY-DRIVERS-LICENSE.txt": "third_party/sbemu/mpxplay/au_cards/LICENSE"
     },
     "linux-i386": {
       "zsnes-1.37N/zsnes137n-linux": "zsnes-1.37N/zsnes137n-linux",

@@ -1,4 +1,14 @@
-# ZSNES 1.39N1
+# ZSNES 1.39N2
+
+- The DOS clients add an **OUTPUT** list to **Config > Sound**, with **SET** and **CONFIG** buttons. Besides Sound Blaster, ZSNES can play through PCI sound cards with the Mpxplay drivers used by SBEMU and VSBHDA: Intel HD Audio, AC97 (Intel ICH, nForce, SiS, VIA, CS5535), SB Live!, Audigy, X-Fi, Ensoniq, CMI, Cirrus Logic, Yamaha, Trident, ALS4000, C-Media Oxygen, ESS Allegro and EMU10K1X. It can also play through the PC speaker, an LPT DAC (Covox or Disney Sound Source), the Gravis Ultrasound and the Windows Sound System.
+- **CONFIG** opens settings for the highlighted device: port, IRQ and DMA for Sound Blaster, Gravis Ultrasound and Windows Sound System, the PCI card number and the LPT port. They override `BLASTER` and `ULTRASND`, are saved in `zsnes.cfg`, and **DETECT** finds them on the hardware. Without `BLASTER` or saved settings, ZSNES detects the Sound Blaster at start-up. **Force 8-bit** moved into the Sound Blaster settings.
+- Every output accepts all seven sampling rates. When a card cannot play the selected rate, ZSNES resamples to the nearest rate it can. A Sound Blaster 16 plays the 48000 Hz setting at 44100 Hz, its highest rate, instead of running slow.
+- The About box underlines the F of **April Fools**, so the underline no longer touches zsknight's name. Press **F** to cycle it.
+- All four packages include 1.37N, 1.38N and 1.39N. The netplay protocol, client identifiers, executable names and About versions are unchanged.
+
+See [Sound output](DOS.md#sound-output) for setup.
+
+## v1.39N1
 
 - Enable **Misc > GUI Opns > Use Joypad1** to control the GUI without a mouse, including on DOS without a mouse driver. **Select** cycles between navigation, mouse and disabled modes. **Start** toggles GUI keyboard input. A message at the bottom shows each change.
 - In mouse mode, use the D-pad to move, **A** to click or drag, **B** to right-click, **X** for Escape, **Y** to speed up and **L/R** to scroll.

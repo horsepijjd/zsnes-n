@@ -2,7 +2,7 @@
 
 32-bit x86 ZSNES with enhanced netplay and cartridge support. See the version guides for features and build commands. [1.39N](zsnes-1.39N/README.md) · [1.38N](zsnes-1.38N/README.md) · [1.37N](zsnes-1.37N/README.md) · [GUI shortcuts](docs/shortcuts.md) · [License](LICENSE) · [Upstream authors](zsnes-1.36/authors.txt)
 
-Release **1.39N1** adds [Joypad 1 mouse controls](docs/joypad1.md) and underlined shortcuts for newer dialogs. The DOS, Windows, Windows VC6 and Linux packages each include 1.37N, 1.38N and 1.39N clients. Their netplay versions and About labels stay the same.
+Release **1.39N2** adds DOS [sound output](DOS.md#sound-output) through PCI sound cards, the PC speaker, LPT DACs, the Gravis Ultrasound and the Windows Sound System, with per-device settings and detection in the Sound window. 1.39N1 added [Joypad 1 mouse controls](docs/joypad1.md) and underlined shortcuts for newer dialogs. The DOS, Windows, Windows VC6 and Linux packages each include 1.37N, 1.38N and 1.39N clients. Their netplay versions and About labels stay the same.
 
 The VC6 build of 1.39N cannot download CA updates. Extract the version you want to a writable directory, then open its executable. ZLinker hosts ZSNES rooms, and the Rust ZBattle II directory lists ZSNES and VirtuaNES-K games. The Windows archives also include the optional `zsnes://` link registration script for 1.38N.
 

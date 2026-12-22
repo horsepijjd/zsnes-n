@@ -98,7 +98,16 @@ dostest.exe: dostest.o dos/netca.o dos/netrng.o
 	$(CC) -s -o $@ $^ $(LIBS)
 endif
 MAINOBJ += $(NETOBJ)
-LIBS = $(CRYPTO_LIBS) -L"$(WATT32)/lib" -lwatt -lm -lz
+# Sound devices beyond the Sound Blaster path. The PCI drivers come from
+# third_party/sbemu, built into libaucard.a by third_party/sbemu.mk.
+SNDOBJ = dos/sndcard.o dos/sndcfg.o dos/sndisa.o dos/sndpit.o dos/sndpci.o
+SBEMU_DIR ?= ../../third_party/sbemu
+AUCARD_DIR ?= .
+dos/sndpci.o: CFLAGS += -I"$(SBEMU_DIR)/mpxplay" -I"$(SBEMU_DIR)/sbemu" -D__DOS__ -DSBEMU -DDEBUG=0
+AUCARD_LIBS = -L"$(AUCARD_DIR)" -laucard
+dos/sndcard.o dos/sndcfg.o dos/sndisa.o dos/sndpci.o: dos/sndcard.h
+MAINOBJ += $(SNDOBJ)
+LIBS = $(CRYPTO_LIBS) $(AUCARD_LIBS) -L"$(WATT32)/lib" -lwatt -lm -lz
 ifneq ($(ZLIB_DIR),)
 zip/romarch.o zip/zpng.o: CFLAGS += -DZ_PREFIX -I"$(ZLIB_DIR)"
 LIBS := -L"$(ZLIB_DIR)" $(LIBS)

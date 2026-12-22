@@ -72,6 +72,12 @@
 %define PUBLIC_SELECTOR 1
 %endif
 %endif
+%ifdef __MSDOS__
+%ifdef ZSNES_137N
+; The Sound window lists the output devices and opens a settings window.
+%define SOUND_CFG_WINDOW 1
+%endif
+%endif
 %ifdef PUBLIC_SELECTOR
 EXTSYM CartProgress,CartSending
 EXTSYM PublicInLobby,PublicDrawLobby,PublicLobbyClick,PublicLobbyInput,PublicPollLobby
@@ -164,6 +170,10 @@ EXTSYM GUISLVID,GUIINVID,GUIEAVID,GUIIEVID,GUIFSVID,GUIWSVID
 EXTSYM GUISSVID,GUITBVID,GUIHSVID,GUI2xVID,GUII2VID,GUIM7VID
 EXTSYM cfgsoundon,cfgSoundQuality,cfgStereoSound,cfgforce8b
 EXTSYM Force8b,convertnum,converthex
+%ifdef SOUND_CFG_WINDOW
+EXTSYM SoundDevice,SndCfgOpen,SndCfgTitle,SndCfgRows,SndCfgLabel,SndCfgValue
+EXTSYM SndCfgCycle,SndCfgDetect,SndCfgResetLabel,SndCfgReset,SndCfgStatus
+%endif
 EXTSYM per2exec
 EXTSYM hostname
 EXTSYM UDPConfig
@@ -715,9 +725,33 @@ AboutX equ 50
 AboutWidth equ 190
 AboutHeight equ 190
 %endif
-GUIwinorder times GUIWindowCount db 0
-GUIwinpos   times GUIWindowCount db 0
-GUIwinactiv times GUIWindowCount db 0
+; Window numbers after the release's own windows.
+%ifdef SOUND_CFG_WINDOW
+%ifdef ZSNES_139N
+SoundCfgWindow equ 22
+%elifdef PUBLIC_SELECTOR
+SoundCfgWindow equ 19
+%else
+SoundCfgWindow equ 18
+%endif
+GUIWindowSlots equ SoundCfgWindow+1
+SoundCfgX equ 38
+SoundCfgY equ 40
+SoundCfgWidth equ 180
+SoundCfgHeight equ 128
+SoundCfgRowY equ 25             ; first value box, one per SoundCfgRowStep
+SoundCfgRowStep equ 11
+SoundCfgValueX equ 80
+SoundCfgValueRight equ 170
+SoundCfgButtonY equ 94
+SoundCfgButtonBottom equ SoundCfgButtonY+11
+SoundCfgStatusY equ 111
+%else
+GUIWindowSlots equ GUIWindowCount
+%endif
+GUIwinorder times GUIWindowSlots db 0
+GUIwinpos   times GUIWindowSlots db 0
+GUIwinactiv times GUIWindowSlots db 0
 %ifdef DOS_INTERNET
 NEWSYM DialNumber, times 40 db 0
 NullModemPad db 0               ; controller chosen by /MD (1) or /ME (2)
@@ -735,9 +769,25 @@ GUIwinposxo dd 0,5   ,60  ,30  ,55  ,50  ,35  ,5   ,30  ,10   ,10   ,AboutX,65  
 %ifdef ZSNES_139N
              dd 0,18,6,6
 %endif
+%ifdef SOUND_CFG_WINDOW
+%ifndef ZSNES_139N
+%ifdef PUBLIC_SELECTOR
+             dd 0
+%endif
+%endif
+             dd SoundCfgX
+%endif
 GUIwinposyo dd 0,20  ,70  ,30  ,20  ,20  ,20  ,20  ,30  ,20   ,20   ,20  ,60  ,30  ,65  ,50  ,22  ,60
 %ifdef ZSNES_139N
              dd 0,28,38,35
+%endif
+%ifdef SOUND_CFG_WINDOW
+%ifndef ZSNES_139N
+%ifdef PUBLIC_SELECTOR
+             dd 0
+%endif
+%endif
+             dd SoundCfgY
 %endif
 GUIwinsizex dd 0,244 ,126 ,189 ,167 ,170 ,188 ,244 ,8*16,235  ,240  ,AboutWidth,9*16,8*16,9*16,140 ,250 ,160
 %ifdef PUBLIC_SELECTOR
@@ -747,12 +797,18 @@ ROMTransferWindow equ 18
 %ifdef ZSNES_139N
              dd 222,244,244
 %endif
+%ifdef SOUND_CFG_WINDOW
+             dd SoundCfgWidth
+%endif
 GUIwinsizey dd 0,190 ,3*16,166 ,190 ,192 ,188 ,191 ,40  ,189  ,150  ,AboutHeight,42  ,40  ,42  ,70  ,190 ,100
 %ifdef PUBLIC_SELECTOR
              dd 46
 %endif
 %ifdef ZSNES_139N
              dd 177,72,163
+%endif
+%ifdef SOUND_CFG_WINDOW
+             dd SoundCfgHeight
 %endif
 GUIwinptr   db 0
 
@@ -3559,6 +3615,14 @@ CheckMenuItemHelp:
     inc byte[GUIwinptr]
     mov byte[GUIwinorder+eax],dl
     mov byte[GUIwinactiv+edx],1
+%ifdef SOUND_CFG_WINDOW
+    cmp edx,6
+    jne .nosoundlist
+    push edx
+    call GUISoundListReset
+    pop edx
+.nosoundlist
+%endif
     cmp byte[resetposn],1
     jne .nomenuitem
     mov eax,[GUIwinposxo+edx*4]
@@ -3983,8 +4047,15 @@ DisplayBoxes:
     jmp .finstuff
 .noconnection
     cmp al,AlgorithmsWindow
-    jne .finstuff
+    jne .noalgorithms
     call DisplayAlgorithmsWindow
+    jmp .finstuff
+.noalgorithms
+%endif
+%ifdef SOUND_CFG_WINDOW
+    cmp al,SoundCfgWindow
+    jne .finstuff
+    call DisplaySoundCfgWindow
 %endif
 .finstuff
     pop esi

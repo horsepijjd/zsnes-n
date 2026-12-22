@@ -15,7 +15,7 @@ GUIAboutKeys:
     mov ebx,SantaMode
     jmp .cycle
 .april:
-    cmp dh,'A'
+    cmp dh,'F'
     jne .other
     mov ebx,AprilMode
 .cycle:
@@ -146,6 +146,45 @@ GUIPublicKeys:
     ShortcutButton 'R',82
     ShortcutButton 'L',27
     ret
+.done:
+    ret
+%endif
+
+%ifdef SOUND_CFG_WINDOW
+; 1-6 cycle the settings, D = DETECT, R = the reset button.
+GUISoundCfgKeys:
+    cmp dh,'1'
+    jb .letters
+    cmp dh,'6'
+    ja .letters
+    movzx ecx,dh
+    sub ecx,'1'
+    pushad
+    call SndCfgRows
+    mov [SoundCfgRowCount],eax
+    popad
+    cmp ecx,[SoundCfgRowCount]
+    jae .done
+    pushad
+    push ecx
+    call SndCfgCycle
+    add esp,4
+    popad
+    ret
+.letters:
+    and dh,0DFh
+    ShortcutButton 'D',SoundDetectButton
+    cmp dh,'R'
+    jne .done
+    pushad
+    call SndCfgResetLabel
+    mov [GUITemp],eax
+    popad
+    mov eax,[GUITemp]
+    cmp byte[eax],0
+    je .done
+    mov byte[GUICBHold],SoundResetButton
+    jmp ProcessMouseButtons.activate
 .done:
     ret
 %endif

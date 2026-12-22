@@ -1,7 +1,8 @@
 ; Assemble twice so the GUI can use its normal external symbols.
 %ifdef STUBS
 global JoyRead,Check_Key,Get_Key,pressed,pl1selk,pl1startk,pl1Ak,pl1Bk,pl1Xk,pl1Yk,pl1upk,pl1downk,pl1leftk,pl1rightk,pl1Lk,pl1Rk,cfgsoundon,NumVideoModes
-global romloadskip,queued
+global romloadskip,queued,SoundDevice
+SoundDevice: db 0
 ; Blank glyphs isolate the underline pixels in the actual dialog renderer.
 global vidbuffer,ASCII2Font
 ASCII2Font: times 256 db 0
@@ -171,6 +172,37 @@ _start:
     call ProcessMouse
     assert word[mousebuttonstat],2
     mov byte[pressed+44],0
+    call ProcessMouse
+    ; Highlight SPEAKER (row 2) in the output list, then press SET.
+    mov dword[GUImouseposx],21+140
+    mov dword[GUImouseposy],20+26+2*8+3
+    mov byte[pressed+45],1
+    call ProcessMouse
+    call ProcessMouse
+    assert dword[GUISoundDevCurs],2
+    assert byte[SoundDevice],0
+    mov byte[pressed+45],0
+    call ProcessMouse
+    mov dword[GUImouseposx],21+150
+    mov dword[GUImouseposy],20+66
+    mov byte[pressed+45],1
+    call ProcessMouse
+    call ProcessMouse
+    mov byte[pressed+45],0
+    call ProcessMouse
+    assert byte[SoundDevice],2
+    ; The down arrow scrolls the four visible rows by one.
+    mov dword[GUIScrolTim1],0
+    mov dword[GUImouseposx],21+179
+    mov dword[GUImouseposy],20+56
+    mov byte[pressed+45],1
+    call ProcessMouse
+    call ProcessMouse
+    assert dword[GUISoundDevView],1
+    assert dword[GUISoundDevCurs],3
+    mov byte[pressed+45],0
+    call ProcessMouse
+    assert byte[GUIHold],0
     mov byte[pressed+31],1
     call GUIReadPad
     call GUIgetcurrentinput
@@ -202,14 +234,17 @@ _start:
     assert byte[ClassicLobby],1
     typeKey 'p'
     mov byte[GUIwinorder],11
-    ; Verify the five-pixel underline on Santa and on both states of
-    ; the Encryption button, including the one-pixel pressed offset.
+    ; Verify the five-pixel underline on Santa, on the F of April Fools,
+    ; and on both states of the Encryption button, including the one-pixel
+    ; pressed offset.
     mov dword[GUIwinposx+11*4],25
     mov dword[GUIwinposy+11*4],20
     call DisplayGUIAbout
     mov esi,[vidbuffer]
     assert dword[esi+16+136+52*288],0E8E8E8E8h
     assert byte[esi+16+140+52*288],0E8h
+    assert dword[esi+16+136+64*288],0E8E8E8E8h
+    assert byte[esi+16+140+64*288],0E8h
     assert dword[esi+16+144+118*288],0E8E8E8E8h
     mov byte[GUICBHold],AboutCryptoButton
     call DisplayGUIAbout
@@ -218,7 +253,7 @@ _start:
     mov byte[GUICBHold],0
     typeKey 's'
     assert byte[SantaMode],1
-    typeKey 'a'
+    typeKey 'f'
     assert byte[AprilMode],1
     typeKey 'r'
     assert byte[RomTransfer],1

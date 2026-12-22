@@ -136,6 +136,26 @@ try {
     # Watt-32 has its own inflate symbols. Prefix the emulator's zlib symbols.
     & $makeExe -j4 -C ../zlib -f "$deps/zlib.mk" "CC=$prefix-gcc" "AR=$prefix-ar" 'CFLAGS=-O2 -march=i486' ZLIB_CPPFLAGS=-DZ_PREFIX
     if ($LASTEXITCODE) { throw "DOS zlib build failed ($LASTEXITCODE)" }
+    # PCI sound card drivers (MPXPLAY through SBEMU) for SoundDevice=1.
+    $sbemu = "$deps/sbemu"
+    if (!(Test-Path -LiteralPath "$sbemu/mpxplay/au_cards/au_cards.c")) {
+        throw 'Initialize the PCI sound drivers with git submodule update --init third_party/sbemu.'
+    }
+    foreach ($dir in 'au_cards','ctxfi','emu10k1','trident','als4000','oxygen','maestro3','fixed') {
+        New-Item -ItemType Directory -Force "../aucard/$dir" | Out-Null
+    }
+    # See third_party/sbemu.mk: the ICH driver needs all 32 buffer descriptors.
+    $ich = [IO.File]::ReadAllText("$sbemu/mpxplay/au_cards/sc_ich.c")
+    $fixed = $ich.Replace('#define ICH_DMABUF_PERIODS   8 ', '#define ICH_DMABUF_PERIODS  32 ')
+    # The AC97 clock check times about 45 ms of playback with the 55 ms BIOS
+    # tick and applies a wrong correction. VSBHDA 1.8 removed it for this reason.
+    $fixed = $fixed.Replace('if((card->device_type==DEVICE_INTEL) && !card->ac97_clock_detected)', 'if(0)')
+    if ($fixed -eq $ich -or $fixed.Contains('!card->ac97_clock_detected)')) {
+        throw 'The SBEMU ICH driver no longer matches the fixes in build-dos.ps1.'
+    }
+    [IO.File]::WriteAllText((Join-Path (Resolve-Path ../aucard/fixed) 'sc_ich.c'), $fixed)
+    & $makeExe -j4 -C ../aucard -f "$deps/sbemu.mk" "SBEMU_DIR=$($sbemu.Replace('\','/'))" "CC=$prefix-gcc" "AR=$prefix-ar" 'CFLAGS=-Os -march=i486'
+    if ($LASTEXITCODE) { throw "DOS sound card driver build failed ($LASTEXITCODE)" }
     $targets = @('zsnes.exe')
     if ($Benchmark) {
         Copy-Item -LiteralPath "$PSScriptRoot/../zsnes-1.39N/netbench.c" -Destination netbench.c
@@ -145,7 +165,7 @@ try {
         Copy-Item -LiteralPath "$PSScriptRoot/../zsnes-1.39N/dostest.c" -Destination dostest.c
         $targets += 'dostest.exe'
     }
-    & $makeExe -j4 -f makefile.dos "RELEASE=$Release" "CC=$prefix-gcc" "ASM=$(Split-Path $asmExe -Leaf)" BURN_SOURCE=burn137.c "WATT32=$($wattRoot.Replace('\','/'))" ZLIB_DIR=../zlib @cryptoOptions @targets
+    & $makeExe -j4 -f makefile.dos "RELEASE=$Release" "CC=$prefix-gcc" "ASM=$(Split-Path $asmExe -Leaf)" BURN_SOURCE=burn137.c "WATT32=$($wattRoot.Replace('\','/'))" ZLIB_DIR=../zlib "SBEMU_DIR=$($sbemu.Replace('\','/'))" AUCARD_DIR=../aucard @cryptoOptions @targets
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($code) { throw "DOS build failed ($code)" }

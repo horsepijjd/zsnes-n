@@ -9,9 +9,9 @@ With [Use Joypad1](joypad1.md) active, **Start** toggles ordinary keyboard input
 | Where | Keys |
 | --- | --- |
 | Misc > GUI Opns | **I** Fire Effect, **P** Old Netplay UI |
-| Misc > About | **S** Santa, **A** April Fools, **R** ROM Xfer, **E** Encryption, **C** Connection Info |
+| Misc > About | **S** Santa, **F** April Fools, **R** ROM Xfer, **E** Encryption, **C** Connection Info |
 
-**F** retains its original 1.36 assignment to Filtered GUI. Santa and April Fools each cycle through Auto, On and Off. Old Netplay UI and ROM Xfer are available from 1.38N. Encryption and Connection Info are available from 1.39N.
+In GUI Opns, **F** keeps its original 1.36 assignment to Filtered GUI. Santa and April Fools each cycle through Auto, On and Off. Old Netplay UI and ROM Xfer are available from 1.38N. Encryption and Connection Info are available from 1.39N.
 
 ## Public lobby and directory
 
@@ -31,3 +31,12 @@ With [Use Joypad1](joypad1.md) active, **Start** toggles ordinary keyboard input
 | Platform checkbox | **R** Require RNG Warmup on DOS, **C** Use CACERT.PEM on Windows or Linux |
 | CA update | **M** Monthly, **W** Weekly, **N** Manual, **L** Download CACERT.PEM |
 | Key Exchange / Ciphers | **K** opens the list. **Up / Down** or **1** through **9** select a row. **A** Allow, **P** Prefer, **D** Disallow apply to the marked row. |
+
+## Sound output (DOS)
+
+| Where | Keys |
+| --- | --- |
+| Config > Sound | **Up / Down** move through the OUTPUT list, **T** SET, **O** CONFIG |
+| Device settings | **1** through **6** step the value in that row, **D** DETECT, **R** the second button (USE BLASTER, AUTO and so on) |
+
+On DOS from 1.37N, **F** no longer toggles Force 8-bit in the Sound window. The option is in the Sound Blaster settings.

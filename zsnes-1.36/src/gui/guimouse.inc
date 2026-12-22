@@ -706,6 +706,28 @@ ProcessMouseButtons:
     popad
 .nodosnetsave
 %endif
+%ifdef SOUND_CFG_WINDOW
+    cmp byte[GUICBHold],SoundSetButton
+    jne .nosoundset
+    call GUISetSoundDevice
+.nosoundset
+    cmp byte[GUICBHold],SoundConfigButton
+    jne .nosoundconfig
+    call GUIOpenSoundConfig
+.nosoundconfig
+    cmp byte[GUICBHold],SoundDetectButton
+    jne .nosounddetect
+    pushad
+    call SndCfgDetect
+    popad
+.nosounddetect
+    cmp byte[GUICBHold],SoundResetButton
+    jne .nosoundreset
+    pushad
+    call SndCfgReset
+    popad
+.nosoundreset
+%endif
 %ifdef PUBLIC_SELECTOR
     cmp byte[GUICBHold],80
     jne .nojoinbutton
@@ -745,19 +767,19 @@ EXTSYM NetCryptoSelect
     cmp byte[GUICBHold],AboutCryptoButton
     jne .noencryption
     mov ebx,CryptoWindow
-    call OpenCryptoWindow
+    call OpenGUISubWindow
     jmp .nohomepage
 .noencryption
     cmp byte[GUICBHold],AboutConnectionButton
     jne .noconnection
     mov ebx,ConnectionWindow
-    call OpenCryptoWindow
+    call OpenGUISubWindow
     jmp .nohomepage
 .noconnection
     cmp byte[GUICBHold],CryptoAlgorithmsButton
     jne .noalgorithms
     mov ebx,AlgorithmsWindow
-    call OpenCryptoWindow
+    call OpenGUISubWindow
     jmp .nohomepage
 .noalgorithms
     cmp byte[GUICBHold],CryptoDownloadButton
@@ -1018,6 +1040,10 @@ GUIWindowMove:
     je near DisplayGUIInputClick2
     cmp ebx,16
     je near DisplayGUIComboClick2
+%ifdef SOUND_CFG_WINDOW
+    cmp ebx,6
+    je near DisplayGUISoundClick2
+%endif
     jmp DisplayGUIConfirmClick2
 
 GUIWinClicked:
@@ -1111,6 +1137,10 @@ GUIWinClicked:
     je near DisplayCryptoClick
     cmp ebx,AlgorithmsWindow
     je near DisplayAlgorithmsClick
+%endif
+%ifdef SOUND_CFG_WINDOW
+    cmp ebx,SoundCfgWindow
+    je near DisplaySoundCfgClick
 %endif
     ret
 
@@ -2450,14 +2480,76 @@ DisplayGUIVideoClick:
 GUINumValue dd 0
 GUIBlankVar dd 0
 
+%ifdef SOUND_CFG_WINDOW
+; Held mouse in the output device list or its scroll bar (GUIHold 3).
+DisplayGUISoundClick2:
+    GUISlidebarPostImpl 176,31,183,52,.scrollup,.scrolldown,40,SoundDevRows,GUISoundDevView,GUISoundDevCurs,GUISoundDevCount,GUIBlankVar,1
+    GUIPostWinBoxMove 129,25,174,58,GUISoundDevView,GUISoundDevCurs,GUISoundDevCount,.scrollup,.scrolldown,DisplayGUISoundClick.skipscrol,SoundDevRows
+%endif
 DisplayGUISoundClick:
     mov eax,[GUImouseposx]
     sub eax,[GUIwinposx+6*4]
     mov edx,[GUImouseposy]
     sub edx,[GUIwinposy+6*4]
+%ifdef SOUND_CFG_WINDOW
+    GUISlidebarImpl 176,31,183,52,GUISoundDevStA,SoundDevRows,GUISoundDevView,GUISoundDevCurs,GUISoundDevCount,6
+.skipscrol
+    cmp eax,129
+    jl near .nodevlist
+    cmp eax,174
+    jg near .nodevlist
+    cmp edx,25
+    jl near .nodevlist
+    cmp edx,58
+    jg near .nodevlist
+    mov ecx,edx
+    sub ecx,26
+    js .devlisthold
+    shr ecx,3
+    cmp ecx,SoundDevRows-1
+    ja .devlisthold
+    add ecx,[GUISoundDevView]
+    cmp ecx,[GUISoundDevCount]
+    jae .devlisthold
+    mov [GUISoundDevCurs],ecx
+    cmp byte[GUIHold],0
+    jne .devlisthold
+    ; A second click on the same row within the double-click time sets it.
+    cmp dword[GUIDClickTL],0
+    je .devfirstclick
+    cmp dword[GUIDClCWin],6
+    jne .devfirstclick
+    cmp [GUIDClCEntry],ecx
+    jne .devfirstclick
+    mov dword[GUIDClickTL],0
+    jmp GUISetSoundDevice
+.devfirstclick
+    mov dword[GUIDClickTL],30
+    mov dword[GUIDClCWin],6
+    mov [GUIDClCEntry],ecx
+.devlisthold
+    ; While held, the mouse stays in the list and its edges scroll it.
+    mov eax,[GUIwinposy+6*4]
+    add eax,25
+    mov [GUIHoldYlim],eax
+    add eax,58-25
+    mov [GUIHoldYlimR],eax
+    mov eax,[GUIwinposx+6*4]
+    add eax,129
+    mov [GUIHoldXlimL],eax
+    add eax,174-129
+    mov [GUIHoldXlimR],eax
+    mov byte[GUIHold],3
+    ret
+.nodevlist
+    GUIPHoldbutton 129,62,183,72,SoundSetButton
+    GUIPHoldbutton 129,75,183,85,SoundConfigButton
+%endif
     GUIClickCButton 11,21,byte[cfgsoundon]
 %ifdef __MSDOS__
+%ifndef SOUND_CFG_WINDOW
     GUIClickCButton 102,21,byte[cfgforce8b]
+%endif
 %endif
     GUIClickCButton 11,30,byte[cfgStereoSound]
     GUIClickCButton 11,39,byte[RaisePitch]
@@ -2479,6 +2571,7 @@ DisplayGUISoundClick:
 %ifndef __MSDOS__
     GUIClickCButton5MMXC 111,183,byte[LowPassFilterType],3
 %endif
+
     cmp eax,15
     jl near .nosrate
     cmp edx,61
@@ -2533,6 +2626,87 @@ DisplayGUISoundClick:
 
 sampratenext db 1,4,5,6,2,3,0,0,0,0
 
+%ifdef SOUND_CFG_WINDOW
+; SET: uses the highlighted device. It opens when the GUI exits.
+GUISetSoundDevice:
+    mov eax,[GUISoundDevCurs]
+    mov [SoundDevice],al
+    ret
+
+; Highlights the device in use when the Sound window opens.
+GUISoundListReset:
+    movzx eax,byte[SoundDevice]
+    cmp eax,[GUISoundDevCount]
+    jb .known
+    xor eax,eax
+.known
+    mov [GUISoundDevCurs],eax
+    mov ecx,[GUISoundDevCount]
+    sub ecx,SoundDevRows
+    cmp eax,ecx
+    jbe .view
+    mov eax,ecx
+.view
+    mov [GUISoundDevView],eax
+    ret
+
+; CONFIG: opens the settings window for the highlighted device.
+GUIOpenSoundConfig:
+    pushad
+    push dword[GUISoundDevCurs]
+    call SndCfgOpen
+    add esp,4
+    popad
+    mov ebx,SoundCfgWindow
+    jmp OpenGUISubWindow
+
+; Settings window: value boxes cycle, DETECT, and the reset button.
+DisplaySoundCfgClick:
+    cmp eax,SoundCfgValueX
+    jl .norow
+    cmp eax,SoundCfgValueRight
+    jg .norow
+    cmp edx,SoundCfgRowY
+    jl .norow
+    push eax
+    push edx
+    mov eax,edx
+    sub eax,SoundCfgRowY
+    xor edx,edx
+    mov ecx,SoundCfgRowStep
+    div ecx
+    mov ecx,eax
+    cmp edx,SoundCfgRowStep-3
+    ja .notrow
+    pushad
+    call SndCfgRows
+    mov [SoundCfgRowCount],eax
+    popad
+    cmp ecx,[SoundCfgRowCount]
+    jae .notrow
+    add esp,8
+    pushad
+    push ecx
+    call SndCfgCycle
+    add esp,4
+    popad
+    ret
+.notrow
+    pop edx
+    pop eax
+.norow
+    GUIPHoldbutton 6,SoundCfgButtonY,55,SoundCfgButtonBottom,SoundDetectButton
+    pushad
+    call SndCfgResetLabel
+    mov [GUITemp],eax
+    popad
+    mov ecx,[GUITemp]
+    cmp byte[ecx],0
+    je .noreset
+    GUIPHoldbutton 60,SoundCfgButtonY,141,SoundCfgButtonBottom,SoundResetButton
+.noreset
+    ret
+%endif
 %macro GUIBoxVar 6
     cmp eax,%1
     jl %%nope
@@ -3308,8 +3482,17 @@ DisplayAlgorithmsClick:
     add esp,12
 .done
     ret
+%endif
 
-OpenCryptoWindow:
+%ifdef ZSNES_139N
+%define GUI_SUB_WINDOWS 1
+%endif
+%ifdef SOUND_CFG_WINDOW
+%define GUI_SUB_WINDOWS 1
+%endif
+%ifdef GUI_SUB_WINDOWS
+; Opens window ebx at its default position, or brings it to the front.
+OpenGUISubWindow:
     movzx ecx,byte[GUIwinptr]
     xor eax,eax
     cmp byte[GUIwinactiv+ebx],1

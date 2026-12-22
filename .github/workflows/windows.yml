@@ -37,10 +37,10 @@ jobs:
           & cmd.exe /d /c $batch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package Windows release candidate
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N1'
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N2'
         run: python -B package-release.py windows-x86
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N1'
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N2'
         with:
           name: zsnes-n-windows-x86
           path: dist/*

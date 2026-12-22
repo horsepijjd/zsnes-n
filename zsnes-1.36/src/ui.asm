@@ -469,6 +469,12 @@ SECTION .text
 ;*******************************************************
 NEWSYM getblaster
 %ifndef __LINUX__
+%ifdef ZSNES_137N
+    ; Parsing again after a device switch must not add the slave PIC
+    ; offset twice.
+    mov byte[PICRotateP],20h
+    mov byte[PICMaskP],21h
+%endif
     mov edx,.string2s
     push edx
     call getenv
@@ -1518,6 +1524,12 @@ NEWSYM DosExit ; Terminate Program
 	add ebx,4
 	jmp .nextdeallocate
 .nodeallocate
+%ifdef ZSNES_137N
+	EXTSYM DOSSndShutdown
+	pushad
+	call DOSSndShutdown
+	popad
+%endif
 	call init18_2hz
 	mov    ax,4c00h            ;terminate
 	int    21h
