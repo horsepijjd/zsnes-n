@@ -13,6 +13,8 @@ static WAVEHDR waveHdrStore[WAVE_BLOCKS];
 static WAVEHDR *waveHdr = waveHdrStore;
 static DWORD waveEnd[WAVE_BLOCKS];
 static DWORD waveWritten, waveHead, waveQueued, waveTarget, waveRate, waveAlign, waveTry, waveBlocksOut;
+static int waveBits = 16;       // 8 when the driver only plays 8-bit samples (Sound Blaster 1.x/2.0)
+static bool waveDownmix;        // the emulator makes stereo but the device plays mono
 
 BYTE PrevStereoSound;
 DWORD PrevSoundQuality;
@@ -51,13 +53,23 @@ static bool OpenWave()
    memset(&wfx, 0, sizeof(wfx));
    wfx.wFormatTag = WAVE_FORMAT_PCM;
    wfx.nSamplesPerSec = waveRate;
-   wfx.nChannels = StereoSound == 1 ? 2 : 1;
-   wfx.wBitsPerSample = 16;
-   wfx.nBlockAlign = (WORD)(wfx.nChannels * 2);
-   wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
+   // 16-bit first, then 8-bit and mono for older cards (WinOS/2's Sound Blaster 1.5 driver is 8-bit mono).
+   static const int tries[4][2] = { {0, 16}, {0, 8}, {1, 16}, {1, 8} };
+   MMRESULT r = MMSYSERR_ERROR;
+   int k;
+   for (k = 0; k < 4; ++k) {
+      wfx.nChannels = (StereoSound == 1 && !tries[k][0]) ? 2 : 1;
+      if (k >= 2 && StereoSound != 1) break;
+      wfx.wBitsPerSample = (WORD)tries[k][1];
+      wfx.nBlockAlign = (WORD)(wfx.nChannels * wfx.wBitsPerSample / 8);
+      wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
+      r = waveOutOpen(&hWave, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL);
+      W32sTrace("sound: waveOutOpen %lu Hz %u channel(s) %u-bit: result %u (%u devices)", waveRate, wfx.nChannels, wfx.wBitsPerSample, r, waveOutGetNumDevs());
+      if (r != WAVERR_BADFORMAT) break;
+   }
+   waveBits = wfx.wBitsPerSample;
+   waveDownmix = StereoSound == 1 && wfx.nChannels == 1;
    waveAlign = wfx.nBlockAlign;
-   MMRESULT r = waveOutOpen(&hWave, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL);
-   W32sTrace("sound: waveOutOpen %lu Hz %u channel(s): result %u (%u devices)", waveRate, wfx.nChannels, r, waveOutGetNumDevs());
    if (r != MMSYSERR_NOERROR) { hWave = NULL; return false; }
    hWaveMem = GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT, WAVE_BLOCKS * WAVE_BLOCK_MAX);
    if (!hWaveMem) { waveOutClose(hWave); hWave = NULL; return false; }

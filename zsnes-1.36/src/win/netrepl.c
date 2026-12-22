@@ -25,6 +25,9 @@ unsigned char NetReplayNoRollback;
 unsigned char NetReplaySramCommand;
 extern unsigned int TCPIPPortNum;
 static FILE *replay;
+#ifdef ZSNES_W32S
+extern void W32sTrace(const char *, ...);
+#endif
 
 void InitNetReplay(void)
 {
@@ -56,6 +59,9 @@ void InitNetReplay(void)
         menu_at_eof = getenv("ZSNES_NETPLAY_TEST_MENU") != NULL;
         replay = fopen(path, "rb");
         NetReplayActive = replay != NULL;
+#ifdef ZSNES_W32S
+        W32sTrace("netplay test: input %s %s, %u players", path, replay ? "opened" : "not found", NetReplayPlayers);
+#endif
         NetReplayNoRollback = getenv("ZSNES_NETPLAY_TEST_NO_ROLLBACK") != NULL;
         if (sram && (*sram == 'R' || *sram == 'N'))
             NetReplaySramCommand = *sram == 'R' ? 42 : 50;
@@ -85,12 +91,18 @@ void PollNetReplay(void)
     };
     unsigned short buttons = 0;
     unsigned int i;
+#ifdef ZSNES_W32S
+    static unsigned int polls;
+#endif
     if (fread(&buttons, sizeof(buttons), 1, replay) != 1) {
         NetReplayMenu = menu_at_eof && feof(replay);
         NetReplaySave = !menu_at_eof && feof(replay);
         fclose(replay);
         NetReplayActive = 0;
     }
+#ifdef ZSNES_W32S
+    if (polls++ < 300 && (buttons || polls < 3 || !NetReplayActive)) W32sTrace("netplay test: tick %u buttons %04X%s", polls, buttons, NetReplayActive ? "" : " (end)");
+#endif
     for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         unsigned int key = *keys[i];
         if (key && key < 448) pressed[key] = (buttons & (0x8000u >> i)) != 0;

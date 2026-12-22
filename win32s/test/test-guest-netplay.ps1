@@ -10,7 +10,7 @@ param([ValidateSet('nt31','w95','wfw')][string]$Os = 'nt31',
       [int]$Port = 17861,
       [string]$HostClient, [string]$GuestClient,
       [string]$ServerExe = "$PSScriptRoot/../../../zlinker-rs/target/release/zlinker-private.exe",
-      [string]$Encryption)
+      [switch]$DisableRollback, [string[]]$Extra = @())
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/zvm.ps1"
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -64,7 +64,7 @@ $poll = {
     if (Test-Path -LiteralPath $got) { Move-Item -LiteralPath $got -Destination (Join-Path $saveDir 'sync.zst') -Force }
 }
 $args3 = @{ ServerExe = $ServerExe; ClientExe = $HostClient; Players = 2; Transport = $Transport; Port = $Port
-            GuestPads = @(1); GuestStart = $start; GuestPoll = $poll; GuestTimeout = $boot + 150 }
+            GuestPads = @(1); GuestStart = $start; GuestPoll = $poll; GuestTimeout = $boot + 150; DisableRollback = $DisableRollback }
 try {
     & "$root/zsnes-1.36N/test-three-player.ps1" @args3
     Q-Shot (Join-Path $shots "$tag-2-done.png")

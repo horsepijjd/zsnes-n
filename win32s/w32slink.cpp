@@ -30,6 +30,37 @@ extern "C" {
 #include <stdlib.h>
 #include <string.h>
 #include "w32srt.h"
+
+// Milliseconds. timeGetTime is unusable under WinOS/2 (it stops advancing), so it is checked against
+// GetTickCount (55 ms steps on Windows 3.1): during the first second, and afterwards whenever it has
+// not moved for 250 ms of GetTickCount. GetTickCount is used from then on. The result stays continuous.
+extern "C" DWORD W32sMs(void)
+{
+   static int mode;               // 0 deciding, 1 timeGetTime, 2 GetTickCount
+   static DWORD tick0, mm0, offset, lastMm, lastMove;
+   DWORD tick = GetTickCount();
+   if (mode == 2) return tick + offset;
+   DWORD mm = timeGetTime();
+   if (mode == 1) {
+      if (mm != lastMm) { lastMm = mm; lastMove = tick; return mm + offset; }
+      if (tick - lastMove < 250) return mm + offset;
+      W32sTrace("clock: timeGetTime stopped at %lu, using GetTickCount", mm);
+      offset = mm + offset - tick;
+      mode = 2;
+      return tick + offset;
+   }
+   if (!tick0) { tick0 = tick ? tick : 1; mm0 = mm; return tick; }
+   DWORD dt = tick - tick0;
+   if (dt >= 1000) {
+      DWORD dm = mm - mm0;
+      mode = (dm > dt / 2 && dm < dt * 2) ? 1 : 2;
+      offset = mode == 1 ? tick - mm : 0;
+      lastMm = mm; lastMove = tick;
+      W32sTrace("clock: %s (GetTickCount +%lu ms, timeGetTime +%lu ms)", mode == 1 ? "timeGetTime" : "GetTickCount", dt, dm);
+   }
+   return tick;
+}
+#define timeGetTime W32sMs
 #include "resource.h"
 #include <string.h>
 
@@ -101,17 +132,30 @@ static const char *IniFile();
 // getenv is W32sGetenv in every C source of this build (w32senv.h).
 extern "C" char *W32sGetenv(const char *name)
 {
-   static char values[8][512];
-   static int next;
-   char *value = values[next];
+   // Callers keep the pointers (netrepl.c reads a dozen variables before it opens a file), so every
+   // value found is kept in its own allocation, one per name.
+   static struct { char *name, *value; } cache[32];
+   static int used;
+   char value[512];
+   int k;
    if (!name || !*name) return NULL;
-   GetPrivateProfileString("Environment", name, "\x01", value, sizeof(values[0]), IniFile());
-   if (value[0] != 1) { next = (next + 1) % 8; return value; }
-   DWORD n = GetEnvironmentVariable(name, value, sizeof(values[0]));
-   if (n && n < sizeof(values[0])) { next = (next + 1) % 8; return value; }
-   return NULL;
+   GetPrivateProfileString("Environment", name, "\x01", value, sizeof(value), IniFile());
+   if (value[0] == 1)
+   {
+      DWORD n = GetEnvironmentVariable(name, value, sizeof(value));
+      if (!n || n >= sizeof(value)) return NULL;
+   }
+   for (k = 0; k < used; ++k)
+      if (!lstrcmpi(cache[k].name, name))
+      {
+         if (strcmp(cache[k].value, value)) { free(cache[k].value); cache[k].value = _strdup(value); }
+         return cache[k].value;
+      }
+   if (used == 32) return NULL;
+   cache[used].name = _strdup(name);
+   cache[used].value = _strdup(value);
+   return cache[used++].value;
 }
-
 // Called first by WinMain: logs the INI settings.
 extern "C" void ImportDirectX()
 {
@@ -1230,8 +1274,10 @@ void UpdateVFrame(void)
       DWORD block = (waveHead + waveQueued) % WAVE_BLOCKS;
       BYTE *dest = waveData + block * waveBlockBytes;
       DWORD chunk;
+      // Bytes one 256-sample chunk becomes on the device (8-bit and mono devices take fewer).
+      DWORD chunkOut = SPCSize * 2 / (waveBits == 8 ? 2 : 1) / (waveDownmix ? 2 : 1);
 
-      for (chunk = 0; chunk < waveBlockBytes / (SPCSize*2); chunk++)
+      for (chunk = 0; chunk < waveBlockBytes / chunkOut; chunk++)
       {
       _asm
       {
@@ -1272,7 +1318,19 @@ _top_mmx:
                if (DSPBuffer1[i]<-32767)Buffer[i]=-32767;
             }
 
-      memcpy(dest + chunk * SPCSize * 2, &Buffer[0], SPCSize * 2);
+      if (waveBits == 16 && !waveDownmix)
+         memcpy(dest + chunk * chunkOut, &Buffer[0], chunkOut);
+      else
+      {
+         BYTE *out = dest + chunk * chunkOut;
+         int s, step = waveDownmix ? 2 : 1;
+         for (i = 0; i < SPCSize; i += step)
+         {
+            s = waveDownmix ? (Buffer[i] + Buffer[i + 1]) / 2 : Buffer[i];
+            if (waveBits == 8) *out++ = (BYTE)((s >> 8) + 128);
+            else { *(short *)out = (short)s; out += 2; }
+         }
+      }
       }
 
       if (!WaveQueue(block)) break;
