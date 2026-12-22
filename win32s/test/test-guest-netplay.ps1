@@ -1,0 +1,75 @@
+# Netplay between a Win32s-build client in a QEMU guest (Windows NT 3.1, Windows 95 or WfW 3.11 with
+# TCP/IP-32) and the host's ZSNES-N client of the same release, through a host ZLinker private room.
+# It runs zsnes-1.36N\test-three-player.ps1 with pad 2 in the guest: that script generates the ROM that
+# records both pads on every vblank, scripts both controllers and checks both clients' save states.
+#   .\win32s\test\test-guest-netplay.ps1 -Os nt31 -Release 138 -Transport UDP
+# The guest reaches the host loopback at 10.0.2.2. Screenshots go to <work>\<os>\np-<release>-<transport>-*.png.
+param([ValidateSet('nt31','w95','wfw')][string]$Os = 'nt31',
+      [ValidateSet('137','138','139')][string]$Release = '138',
+      [ValidateSet('TCP','UDP')][string]$Transport = 'TCP',
+      [int]$Port = 17861,
+      [string]$HostClient, [string]$GuestClient,
+      [string]$ServerExe = "$PSScriptRoot/../../../zlinker-rs/target/release/zlinker-private.exe",
+      [string]$Encryption)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/zvm.ps1"
+$root = (Resolve-Path "$PSScriptRoot/../..").Path
+$short = $Release.Substring(1)
+if (!$HostClient) { $HostClient = "$root/zsnes-1.${short}N/zsnes${Release}n-vc6.exe" }
+if (!$GuestClient) { $GuestClient = "$root/build/win32s/$Release/ZSNES${short}W.EXE" }
+$exeName = Split-Path -Leaf $GuestClient
+$iniName = [IO.Path]::ChangeExtension($exeName, '.INI')
+$boot = @{ nt31 = 80; w95 = 165; wfw = 60 }[$Os]
+$shots = Join-Path $script:ZT $Os
+$tag = "np-$Release-$Transport"
+New-Item -ItemType Directory -Force $shots | Out-Null
+# The hooks run inside test-three-player.ps1, so they take their settings from global variables.
+$global:ZG = @{ Os = $Os; Exe = $exeName; Ini = $iniName; Client = (Resolve-Path $GuestClient).Path; Boot = $boot; Shots = $shots; Tag = $tag; Here = $PSScriptRoot; Polls = 0 }
+
+$start = {
+    param($pad, $protocol, $environment, $dir, $saveDir)
+    $g = $global:ZG; $Os = $g.Os; $exeName = $g.Exe; $iniName = $g.Ini; $GuestClient = $g.Client; $boot = $g.Boot; $shots = $g.Shots; $tag = $g.Tag
+    . "$($g.Here)/zvm.ps1"
+    $src = Join-Path $script:ZT "np-$Os"
+    if (Test-Path $src) { Remove-Item -Recurse -Force $src }
+    $np = New-Item -ItemType Directory (Join-Path $src 'NP')
+    New-Item -ItemType Directory (Join-Path $np 'SAVES') | Out-Null
+    Copy-Item -LiteralPath $GuestClient -Destination (Join-Path $np $exeName)
+    Copy-Item -LiteralPath (Join-Path $dir 'sync.sfc') -Destination (Join-Path $np 'SYNC.SFC')
+    Copy-Item -LiteralPath (Join-Path $dir 'input.bin') -Destination (Join-Path $np 'INPUT.BIN')
+    Copy-Item -LiteralPath (Join-Path $saveDir 'sync.srm') -Destination (Join-Path $np 'SAVES\SYNC.SRM')
+    if (Test-Path -LiteralPath (Join-Path $dir 'ZNET.CFG')) { Copy-Item -LiteralPath (Join-Path $dir 'ZNET.CFG') -Destination $np }
+    if (Test-Path -LiteralPath (Join-Path $dir 'CACERT.PEM')) { Copy-Item -LiteralPath (Join-Path $dir 'CACERT.PEM') -Destination $np }
+    Set-Content -Encoding Ascii (Join-Path $np 'ZSNESW.CFG') 'SaveDirectory = D:\NP\SAVES'
+    $environment['ZSNES_NETPLAY_TEST_INPUT'] = 'D:\NP\INPUT.BIN'
+    $ini = @('[Win32s]', 'Trace=1', '[Environment]') + @($environment.Keys | Sort-Object | ForEach-Object { "$_=$($environment[$_])" })
+    Set-Content -Encoding Ascii (Join-Path $np $iniName) $ini
+    Write-Host "guest settings: $($ini -join '; ')"
+    Stop-ZVm $Os
+    Start-ZVm $Os -Fresh -Source $src
+    Start-Sleep $boot
+    Q-Shot (Join-Path $shots "$tag-0-desktop.png")
+    Invoke-ZRun $Os "d:\np\$exeName /${protocol}CCN2 P$($pad+1) d:\np 10.0.2.2"
+    Write-Host "guest: started $exeName as P$($pad+1) over $protocol"
+}
+$poll = {
+    param($pad, $saveDir)
+    $g = $global:ZG; $Os = $g.Os; $shots = $g.Shots; $tag = $g.Tag
+    . "$($g.Here)/zvm.ps1"
+    Use-ZVm $Os
+    $g.Polls++
+    if ($g.Polls % 5 -eq 1) { Q-Shot (Join-Path $shots ("$tag-1-playing-{0:D2}.png" -f [math]::Min($g.Polls, 99))) }
+    & $script:ZPython "$($g.Here)\fat16get.py" (Join-Path $script:ZT "$Os\xfer.img") 'NP\SAVES' 'SYNC.ZST' $saveDir | Out-Null
+    $got = Join-Path $saveDir 'SYNC.ZST'
+    if (Test-Path -LiteralPath $got) { Move-Item -LiteralPath $got -Destination (Join-Path $saveDir 'sync.zst') -Force }
+}
+$args3 = @{ ServerExe = $ServerExe; ClientExe = $HostClient; Players = 2; Transport = $Transport; Port = $Port
+            GuestPads = @(1); GuestStart = $start; GuestPoll = $poll; GuestTimeout = $boot + 150 }
+try {
+    & "$root/zsnes-1.36N/test-three-player.ps1" @args3
+    Q-Shot (Join-Path $shots "$tag-2-done.png")
+} finally {
+    Start-Sleep 3
+    Stop-ZVm $Os
+    & $script:ZPython "$PSScriptRoot\fat16get.py" (Join-Path $script:ZT "$Os\xfer.img") 'NP' '*.LOG' (Join-Path $shots "$tag-log") | Out-Null
+}

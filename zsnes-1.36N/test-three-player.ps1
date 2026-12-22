@@ -22,7 +22,12 @@ param([string]$ServerExe = "$PSScriptRoot/../zlinker-rs/zlinker-private.exe",
       # Pads (0-based) that run an i386 SDL client in WSL. The ZLinker server then
       # runs in WSL too, because WSL cannot open connections to Windows.
       [int[]]$LinuxPads = @(), [string]$LinuxClientExe,
-      [string]$LinuxServerExe = "$PSScriptRoot/../zlinker-rs/target/debug/zlinker-private")
+      [string]$LinuxServerExe = "$PSScriptRoot/../zlinker-rs/target/debug/zlinker-private",
+      # Pads (0-based) played by a client inside a virtual machine (win32s/test). $GuestStart gets the pad,
+      # the protocol letter, the ZSNES_NETPLAY_TEST_* settings, the pad's host directory (sync.sfc, input.bin)
+      # and its save directory (sync.srm), and starts the guest client. $GuestPoll gets the pad and the save
+      # directory and copies the guest's sync.zst there when it exists.
+      [int[]]$GuestPads = @(), [scriptblock]$GuestStart, [scriptblock]$GuestPoll, [int]$GuestTimeout = 240)
 $ErrorActionPreference = 'Stop'
 if ($DosPads.Count) {
     if (!$DosClientExe) { throw '-DosPads needs -DosClientExe' }
@@ -272,6 +277,7 @@ try {
     $dirs=@()
     $dosSaveDirs=@()
     $dosBoxes=@{}
+    $guestDirs=@{}
     function Save-DosShots([string]$stage) {
         if (!$DosScreenshotDir) { return }
         New-Item -ItemType Directory -Force $DosScreenshotDir | Out-Null
@@ -286,12 +292,15 @@ try {
         $dir=New-Item -Type Directory (Join-Path $root.FullName "P$($pad+1)")
         $isDos = $DosPads -contains $pad
         $isLinux = $LinuxPads -contains $pad
+        $isGuest = $GuestPads -contains $pad
         if ($isLinux) {
             # HOME holds the SDL profile. The acknowledged GUI file skips the reminder.
             $saveDir=New-Item -Type Directory (Join-Path $dir 'saves')
             $profile=New-Item -Type Directory (Join-Path $dir 'home/.zsnes')
             Set-Content -Encoding ASCII (Join-Path $profile 'zsnesl.cfg') "SaveDirectory = $(ConvertTo-WslPath $saveDir.FullName)/"
             Copy-Item -LiteralPath $guiAck -Destination (Join-Path $profile 'zguicfgl.dat')
+        } elseif ($isGuest) {
+            $saveDir=New-Item -Type Directory (Join-Path $dir 'SAVES')
         } elseif ($isDos) {
             # The DOS guest sees this directory as C:\ and needs 8.3 names.
             $saveDir=New-Item -Type Directory (Join-Path $dir 'SAVES')
@@ -315,7 +324,8 @@ try {
         }
         $dirs+=$saveDir.FullName
         # 8-bit DOS modes and the SDL dummy driver may omit the 64x56 thumbnail.
-        if ($isDos -or $isLinux) { $dosSaveDirs+=$saveDir.FullName }
+        if ($isDos -or $isLinux -or $isGuest) { $dosSaveDirs+=$saveDir.FullName }
+        if ($isGuest) { $guestDirs[$saveDir.FullName]=$pad }
         [IO.File]::WriteAllBytes((Join-Path $dir 'sync.sfc'),$rom)
         if ($ZipRom) {
             Add-Type -AssemblyName System.IO.Compression
@@ -415,6 +425,12 @@ try {
             $linux.UseShellExecute=$false
             $linux.CreateNoWindow=$true
             $children+=[Diagnostics.Process]::Start($linux)
+        } elseif ($isGuest) {
+            $environment=@{}
+            foreach ($name in @($start.EnvironmentVariables.Keys)) {
+                if ($name -like 'ZSNES_NETPLAY_TEST_*') { $environment[$name.ToUpperInvariant()]=$start.EnvironmentVariables[$name] }
+            }
+            & $GuestStart $pad $protocol $environment $dir.FullName $saveDir.FullName
         } elseif ($isDos) {
             # Same settings, passed through the DOS environment. The guest reaches
             # the host loopback, including UDP relays, at 10.0.2.2.
@@ -448,7 +464,7 @@ try {
             }
             continue
         }
-        $deadline=(Get-Date).AddSeconds($(if ($isDos) {60} else {20}))
+        $deadline=(Get-Date).AddSeconds($(if ($isGuest) {$GuestTimeout} elseif ($isDos) {60} else {20}))
         while (!(Select-String -LiteralPath $log -Pattern "peer $pad connected" -Quiet)) {
             if ($server.HasExited -or (Get-Date) -gt $deadline) { throw "Failed to connect player $($pad+1): $(Get-Content $log -Raw)" }
             Start-Sleep -Milliseconds 50
@@ -468,6 +484,7 @@ try {
     # Emulated DOS machines start more slowly and run the frame loop on an emulated CPU.
     if ($DosPads.Count) { $timeout+=90 }
     if ($LinuxPads.Count) { $timeout+=30 }
+    if ($GuestPads.Count) { $timeout+=$GuestTimeout }
     $deadline=(Get-Date).AddSeconds($timeout)
     # Only an assigned public room negotiates the one-sample-per-vblank cadence.
     $vblanksPerSample = if ($manualStart) { 1 } else { 2 }
@@ -481,6 +498,7 @@ try {
                 throw "No complete emulator snapshot in $dir. $details"
             }
             Start-Sleep -Milliseconds 50
+            if ($guestDirs.ContainsKey($dir)) { Start-Sleep 2; & $GuestPoll $guestDirs[$dir] $dir }
             $info=Get-Item -LiteralPath $file -ErrorAction SilentlyContinue
         } until ($info -and $info.Length -ge $(if ($dosSaveDirs -contains $dir) {266879} else {274047}))
         if ($dosSaveDirs -contains $dir) { Save-DosShots 'played' }

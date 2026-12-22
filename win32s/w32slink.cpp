@@ -93,10 +93,34 @@ extern "C" void FreeDirectX()
    exit(0);
 }
 
-extern "C" void ImportDirectX()
+static const char *IniFile();
+
+// Windows 3.1 programs cannot be given environment variables of their own, and the VC6 C runtime does
+// not see variables that _putenv adds on Windows NT 3.1, so the netplay test settings (ZSNES_NETPLAY_TEST_*)
+// and the other variables ZSNES reads can be put in the [Environment] section of <exe>.INI.
+// getenv is W32sGetenv in every C source of this build (w32senv.h).
+extern "C" char *W32sGetenv(const char *name)
 {
+   static char values[8][512];
+   static int next;
+   char *value = values[next];
+   if (!name || !*name) return NULL;
+   GetPrivateProfileString("Environment", name, "\x01", value, sizeof(values[0]), IniFile());
+   if (value[0] != 1) { next = (next + 1) % 8; return value; }
+   DWORD n = GetEnvironmentVariable(name, value, sizeof(values[0]));
+   if (n && n < sizeof(values[0])) { next = (next + 1) % 8; return value; }
+   return NULL;
 }
 
+// Called first by WinMain: logs the INI settings.
+extern "C" void ImportDirectX()
+{
+   static char names[2048];
+   char *name;
+   DWORD n = GetPrivateProfileString("Environment", NULL, "", names, sizeof(names), IniFile());
+   for (name = names; n && *name; name += strlen(name) + 1)
+      W32sTrace("environment: %s=%s", name, W32sGetenv(name));
+}
 #define UPDATE_TICKS_GAME 1000.855001760297741789468390082/60      // milliseconds per world update
 #define UPDATE_TICKS_GAMEPAL 1000/50   // milliseconds per world update
 #define UPDATE_TICKS_GUI 1000/36       // milliseconds per world update
@@ -727,6 +751,7 @@ char WinName[]={"ZSNESW\0"};
 
 void initwinvideo(void)
 {
+   { static int n; if (n < 40) { ++n; W32sTrace("initwinvideo: mode %d (current %ld), moving %lu", cvidmode, (long)CurMode, Moving); } }
    RECT zwindowrect;
    WINDOWPLACEMENT wndpl;
    RECT rc1, swrect;
@@ -1178,6 +1203,16 @@ void UpdateVFrame(void)
       DispatchMessage(&msg);
    }
 
+   {
+      static DWORD beat;
+      DWORD now = timeGetTime();
+      if (now - beat >= 5000) {
+         int down = 0, k;
+         for (k = 0; k < 256; ++k) if (keyDown[k]) ++down;
+         W32sTrace("loop: GUI %d, active %d, input %d, keys down %d, esc %d, T60 %lu T36 %lu", GUIOn2, IsActivated, InputEn, down, keyDown[1], T60HZEnabled, T36HZEnabled);
+         beat = now;
+      }
+   }
    WinUpdateDevices();
    CheckTimers();
 
@@ -2086,6 +2121,7 @@ int GetMouseButton(void)
    if (testGuiMouse && GUIOn2) return testLeftButton;
 #endif
    RECT rc1;
+   { static int n; if (MouseButton && n < 20) { ++n; W32sTrace("mouse buttons %lu", MouseButton); } }
    if (MouseButton == 1) MouseButtonPressed = 1;
       else MouseButtonPressed = 0;
    if (MouseButton&2)

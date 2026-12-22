@@ -65,7 +65,7 @@ try {
     $asmDefs = @('-D__WIN32__', '-DZSNES_136N', '-DZSNES_137N')
     if ($Release -in '138','139') { $defs += '/DZSNES_138N'; $asmDefs += '-DZSNES_138N' }
     if ($Release -eq '139') { $defs += '/DZSNES_139N'; $asmDefs += '-DZSNES_139N' }
-    $cflags = @('/nologo', '/c', '/O2', '/ML', $arch, '/W2') + $defs
+    $cflags = @('/nologo', '/c', '/O2', '/ML', $arch, '/W2', "/FI$here\w32senv.h") + $defs
 
     # zlib
     $zlibLib = Join-Path $obj 'zlib.lib'
@@ -131,7 +131,7 @@ try {
     }
     foreach ($e in @(@('netrepl', 'win/netrepl.c', $true), @('rel137', 'win/rel137.c', $false), @('sa1dma', 'chips/sa1dma.c', $false), @('burn', "$src/../../zsnes_1_51/src/effects/burn.c", $false))) {
         $t = Join-Path $obj "$($e[0]).obj"
-        $f = if ($e[2]) { $cflags } else { @('/nologo','/c','/O2','/ML',$arch) }
+        $f = if ($e[2]) { $cflags } else { @('/nologo','/c','/O2','/ML',$arch,"/FI$here\w32senv.h") }
         Invoke-Checked cl ($f + @("/Fo$t", $e[1]))
         $objects += $t
     }
