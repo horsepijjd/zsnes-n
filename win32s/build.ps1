@@ -162,7 +162,9 @@ try {
     @('/nologo', "/out:$exe", '/machine:i386', '/section:.text,erw', '/subsystem:windows', '/fixed:no', '/opt:nowin98', '/entry:W32sEntry', "/map:$map") + $objects + @($res, $zlibLib, $shims, $w32srt) + $libs +
         @('wsock32.lib', 'user32.lib', 'gdi32.lib', 'shell32.lib', 'winmm.lib', 'kernel32.lib', 'advapi32.lib') | Set-Content -Encoding Ascii -LiteralPath $rsp
     Invoke-Checked link @("@$rsp")
-    & "$rt/tools/set-pe-version.ps1" -Path $exe
+    # Measured with [Win32s] Trace=1 on Windows: at most 13 KB of stack (game, GUI, netplay with
+    # TLS/DTLS handshakes). Commit 128 KB of the 1 MB reserve (Win32s under WinOS/2 does not grow it).
+    & "$rt/tools/set-pe-version.ps1" -Path $exe -StackCommit 131072
     & "$rt/tools/check-imports.ps1" -Path $exe
     Write-Output $exe
 } finally {

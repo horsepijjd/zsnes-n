@@ -357,6 +357,11 @@ ProcessModem:
     cmp byte[UartType],1
     je .nouart0
     mov esi,.uart2
+%ifdef ZSNES_W32S
+    cmp byte[UartType],3
+    jne .nouart0
+    mov esi,.uart3
+%endif
 .nouart0
     call .writestr
     mov esi,.initb
@@ -917,6 +922,9 @@ ProcessModem:
 .uart0 db 'USING 8250 UART',13,10,0
 .uart1 db 'USING 16550A UART',13,10,0
 .uart2 db 'USING FOSSIL DRIVER',13,10,0
+%ifdef ZSNES_W32S
+.uart3 db 'USING WINDOWS COMM DRIVER',13,10,0
+%endif
 .tout db 'MODEM RESPONSE TIMEOUT',13,10,0
 .ata db 'ATA',13,0
 .cdet db 'CARRIER DETECTED',13,10,0

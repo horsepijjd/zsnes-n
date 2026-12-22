@@ -151,7 +151,15 @@ int W32sComOpen(void)
     DCB dcb;
     COMMTIMEOUTS t;
     unsigned port = ComNum >= 1 && ComNum <= 4 ? ComNum : 2;
-    DWORD baud = BaudRate < sizeof(baudRates) / sizeof(baudRates[0]) ? baudRates[BaudRate] : 19200;
+    DWORD baud;
+    char ini[MAX_PATH];
+    DWORD n = GetModuleFileNameA(NULL, ini, MAX_PATH);
+    while (n && ini[n - 1] != '.') --n;
+    if (n) { lstrcpyA(ini + n, "INI"); }
+    /* [Win32s] ComPort=1..9 overrides the port chosen in the GUI (for tests and ports above COM4). */
+    n = GetPrivateProfileIntA("Win32s", "ComPort", 0, ini);
+    if (n >= 1 && n <= 9) port = n;
+    baud = BaudRate < sizeof(baudRates) / sizeof(baudRates[0]) ? baudRates[BaudRate] : 19200;
     if (com != INVALID_HANDLE_VALUE) return 0;
     wsprintfA(name, "COM%u", port);
     com = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
@@ -204,6 +212,8 @@ void W32sComClose(int hangup)
     W32sTrace("modem: closed after %lu bytes in, %lu out", comBytesIn, comBytesOut);
 }
 
+DWORD W32sComStatus(void);
+
 /* Moves the received bytes into the ring buffer the netplay code reads. */
 void W32sComPoll(void)
 {
@@ -212,9 +222,15 @@ void W32sComPoll(void)
     COMSTAT st;
     DWORD errors;
     if (com == INVALID_HANDLE_VALUE) return;
+    {
+        static DWORD last;
+        DWORD now = GetTickCount();
+        if (now - last >= 5000) { last = now; W32sTrace("modem: %lu bytes in, %lu out, status %04lX", comBytesIn, comBytesOut, W32sComStatus()); }
+    }
+    // Not ClearCommError's queue count: Windows NT 3.1's serial driver reports 0 there. The read
+    // timeouts (ReadIntervalTimeout MAXDWORD) make ReadFile return at once with what has arrived.
     ClearCommError(com, &errors, &st);
-    if (!st.cbInQue) return;
-    if (!ReadFile(com, buf, st.cbInQue < sizeof(buf) ? st.cbInQue : sizeof(buf), &n, NULL)) return;
+    if (!ReadFile(com, buf, sizeof(buf), &n, NULL) || !n) return;
     for (i = 0; i < n; ++i) {
         unsigned int next = (modemtail + 1) & 2047;
         if (next == modemhead) break;                     /* full: drop, as the DOS handler wraps */

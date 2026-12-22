@@ -131,6 +131,7 @@ extern "C" void FreeDirectX()
 }
 
 static const char *IniFile();
+extern "C" DWORD WhichRemote;   // gui.asm (CNetType is declared with the other GUI variables below)
 
 // Windows 3.1 programs cannot be given environment variables of their own, and the VC6 C runtime does
 // not see variables that _putenv adds on Windows NT 3.1, so the netplay test settings (ZSNES_NETPLAY_TEST_*)
@@ -1270,7 +1271,7 @@ void UpdateVFrame(void)
       if (now - beat >= 5000) {
          int down = 0, k;
          for (k = 0; k < 256; ++k) if (keyDown[k]) ++down;
-         W32sTrace("loop: GUI %d, active %d, input %d, keys down %d, esc %d, T60 %lu T36 %lu", GUIOn2, IsActivated, InputEn, down, keyDown[1], T60HZEnabled, T36HZEnabled);
+         W32sTrace("loop: GUI %d, active %d, input %d, keys down %d, esc %d, T60 %lu T36 %lu, net type %d, remote %lu", GUIOn2, IsActivated, InputEn, down, keyDown[1], T60HZEnabled, T36HZEnabled, CNetType, WhichRemote);
          beat = now;
       }
    }

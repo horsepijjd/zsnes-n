@@ -74,8 +74,10 @@ NEWSYM ModemCheckCable
     pop ecx
     ret
 
-; In: al = the byte. Out: al = 0 when it could not be sent.
+; In: al = the byte. Out: al unchanged (callers send it again or store it), or 0 when it could
+; not be sent, as the DOS routine does. Other registers are preserved.
 NEWSYM ModemSendChar
+    push eax
     push ecx
     push edx
     movzx eax,al
@@ -85,10 +87,10 @@ NEWSYM ModemSendChar
     test eax,eax
     pop edx
     pop ecx
-    jz .failed
-    ret
-.failed
+    pop eax
+    jnz .sent
     xor al,al
+.sent
     ret
 
 NEWSYM InitModem

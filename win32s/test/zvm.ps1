@@ -20,7 +20,7 @@ function New-ZXfer([string]$os, [string]$Source = "$script:ZT\xfer") {
     if ($LASTEXITCODE) { throw 'qemu-img failed' }
 }
 
-function Start-ZVm([string]$os, [string]$Wav = '', [switch]$Fresh, [switch]$Display, [switch]$NoXferRebuild, [string]$Source = "$script:ZT\xfer") {
+function Start-ZVm([string]$os, [string]$Wav = '', [switch]$Fresh, [switch]$Display, [switch]$NoXferRebuild, [string]$Source = "$script:ZT\xfer", [string[]]$Extra = @(), [string]$Net = '') {
     New-Item -ItemType Directory -Force "$script:ZT\$os" | Out-Null
     $disk = "$script:ZT\$os\disk.img"
     if ($Fresh -or !(Test-Path $disk)) { Copy-Item $script:ZBase[$os] $disk -Force }
@@ -46,7 +46,8 @@ function Start-ZVm([string]$os, [string]$Wav = '', [switch]$Fresh, [switch]$Disp
             '-audiodev', $audio, '-device', 'sb16,audiodev=snd0',
             '-drive', "file=$xfer,format=raw,if=none,id=xf", '-device', 'ide-hd,drive=xf', '-display', $disp) }
     }
-    Q-Start $a
+    if ($Net) { $a = @($a | ForEach-Object { if ($_ -eq 'user,id=n0') { $Net } else { $_ } }) }
+    Q-Start ($a + $Extra)
 }
 
 function Stop-ZVm([string]$os) { Use-ZVm $os; Q-Quit; Start-Sleep 2 }
