@@ -1,0 +1,143 @@
+// ---- Sound: waveOut, polled from UpdateVFrame (no callbacks, no threads) ----
+// The emulator makes 256-sample chunks. Four of them fill one 2048-byte block; about 100 ms of
+// blocks wait in the driver's queue. Finished blocks are found by WHDR_DONE or, because Win32s may
+// not copy the flag back into the 32-bit header, by the device position. When the device is busy
+// it is opened again every two seconds.
+#define WAVE_BLOCKS 16
+#define WAVE_BLOCK_BYTES 2048
+static HWAVEOUT hWave;
+static HGLOBAL hWaveMem;
+static BYTE *waveData;
+static WAVEHDR *waveHdr;
+static DWORD waveEnd[WAVE_BLOCKS];
+static DWORD waveWritten, waveHead, waveQueued, waveTarget, waveRate, waveAlign, waveTry, waveBlocksOut;
+
+BYTE PrevStereoSound;
+DWORD PrevSoundQuality;
+
+static void CloseWave()
+{
+   DWORD i;
+   if (hWave) {
+      waveOutReset(hWave);
+      for (i = 0; i < WAVE_BLOCKS; ++i)
+         if (waveHdr[i].dwFlags & WHDR_PREPARED) waveOutUnprepareHeader(hWave, &waveHdr[i], sizeof(WAVEHDR));
+      waveOutClose(hWave);
+      hWave = NULL;
+   }
+   if (hWaveMem) { GlobalUnlock(hWaveMem); GlobalFree(hWaveMem); hWaveMem = NULL; }
+   waveData = NULL;
+   waveHdr = NULL;
+   waveQueued = waveHead = 0;
+}
+
+static bool OpenWave()
+{
+   WAVEFORMATEX wfx;
+   CloseWave();
+   waveTry = timeGetTime();
+   if (!waveOutGetNumDevs()) { W32sTrace("sound: no wave output device"); return false; }
+   switch (SoundQuality) {
+      case 0: waveRate = 8000; break;
+      case 1: waveRate = 11025; break;
+      case 2: waveRate = 22050; break;
+      case 3: waveRate = 44100; break;
+      case 4: waveRate = 16000; break;
+      case 5: waveRate = 32000; break;
+      case 6: waveRate = 48000; break;
+      default: waveRate = 11025;
+   }
+   memset(&wfx, 0, sizeof(wfx));
+   wfx.wFormatTag = WAVE_FORMAT_PCM;
+   wfx.nSamplesPerSec = waveRate;
+   wfx.nChannels = StereoSound == 1 ? 2 : 1;
+   wfx.wBitsPerSample = 16;
+   wfx.nBlockAlign = (WORD)(wfx.nChannels * 2);
+   wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
+   waveAlign = wfx.nBlockAlign;
+   MMRESULT r = waveOutOpen(&hWave, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL);
+   W32sTrace("sound: waveOutOpen %lu Hz %u channel(s): result %u (%u devices)", waveRate, wfx.nChannels, r, waveOutGetNumDevs());
+   if (r != MMSYSERR_NOERROR) { hWave = NULL; return false; }
+   hWaveMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, WAVE_BLOCKS * (WAVE_BLOCK_BYTES + sizeof(WAVEHDR)));
+   if (!hWaveMem) { waveOutClose(hWave); hWave = NULL; return false; }
+   waveData = (BYTE *)GlobalLock(hWaveMem);
+   waveHdr = (WAVEHDR *)(waveData + WAVE_BLOCKS * WAVE_BLOCK_BYTES);
+   waveWritten = waveHead = waveQueued = 0;
+   waveTarget = (wfx.nAvgBytesPerSec / 10 + WAVE_BLOCK_BYTES - 1) / WAVE_BLOCK_BYTES;
+   if (waveTarget < 3) waveTarget = 3;
+   if (waveTarget > WAVE_BLOCKS - 2) waveTarget = WAVE_BLOCKS - 2;
+   return true;
+}
+
+int InitSound()
+{
+   if (!SoundEnabled) return FALSE;
+   PrevSoundQuality = SoundQuality;
+   PrevStereoSound = StereoSound;
+   switch (SoundQuality) {
+      case 0: case 1: SoundBufferSize = 1024 * 2; break;
+      case 2: case 4: SoundBufferSize = 1024 * 4; break;
+      default: SoundBufferSize = 1024 * 8;
+   }
+   if (StereoSound == 1) SoundBufferSize *= 2;
+   OpenWave();               // a busy or missing device is retried from UpdateVFrame
+   FirstSound = 0;
+   return TRUE;
+}
+
+int ReInitSound()
+{
+   CloseWave();
+   return InitSound();
+}
+
+static DWORD WavePlayed()
+{
+   MMTIME t;
+   t.wType = TIME_BYTES;
+   if (waveOutGetPosition(hWave, &t, sizeof(t)) != MMSYSERR_NOERROR) return 0;
+   switch (t.wType) {
+      case TIME_BYTES: return t.u.cb;
+      case TIME_SAMPLES: return t.u.sample * waveAlign;
+      case TIME_MS: return (DWORD)((double)t.u.ms * waveRate / 1000.0) * waveAlign;
+   }
+   return 0;
+}
+
+static void WaveCollect()
+{
+   if (!hWave || !waveQueued) return;
+   DWORD played = WavePlayed();
+   while (waveQueued) {
+      WAVEHDR &h = waveHdr[waveHead];
+      bool done = (h.dwFlags & WHDR_DONE) != 0 || (LONG)(played - waveEnd[waveHead]) >= 0;
+      if (!done) break;
+      if (waveOutUnprepareHeader(hWave, &h, sizeof(WAVEHDR)) == WAVERR_STILLPLAYING) break;
+      h.dwFlags = 0;
+      waveHead = (waveHead + 1) % WAVE_BLOCKS;
+      --waveQueued;
+   }
+}
+
+static bool WaveQueue(DWORD block)
+{
+   WAVEHDR &h = waveHdr[block];
+   memset(&h, 0, sizeof(h));
+   h.lpData = (LPSTR)(waveData + block * WAVE_BLOCK_BYTES);
+   h.dwBufferLength = WAVE_BLOCK_BYTES;
+   if (waveOutPrepareHeader(hWave, &h, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) return false;
+   if (waveOutWrite(hWave, &h, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+      waveOutUnprepareHeader(hWave, &h, sizeof(WAVEHDR));
+      return false;
+   }
+   waveWritten += WAVE_BLOCK_BYTES;
+   waveEnd[block] = waveWritten;
+   ++waveQueued;
+   if (++waveBlocksOut % 400 == 1) W32sTrace("sound: %lu blocks written, %lu queued, %lu bytes played", waveBlocksOut, waveQueued, WavePlayed());
+   return true;
+}
+
+void ReleaseDirectSound()
+{
+   CloseWave();
+}
