@@ -1,25 +1,35 @@
 // ---- Video: the emulator draws 16-bit RGB565 frames into SurfBuf; GDI puts them on the screen ----
-// Win32s has no DirectDraw. Windows 3.1's GDI only knows 1/4/8/24-bit DIBs, so on Win32s the frame
-// is converted to an 8-bit DIB (6x6x6 color cube; through the logical palette on 256-color
-// displays) unless [Win32s] Video=24 asks for 24-bit true color. Windows NT and 95 take the 16-bit
-// frame as it is (BI_BITFIELDS) on displays with more than 256 colors.
+// Win32s has no DirectDraw. Windows 3.1's GDI only knows 1/4/8/24-bit DIBs and converts 24-bit ones
+// slowly, so on Win32s frames become 8-bit DIBs, as in the DOS port's 8-bit modes: a frame normally
+// has at most a few hundred colors (256 CGRAM entries, the GUI's own palette), so each frame gets its
+// own palette of the colors it uses (up to 236). Only frames with more colors (color math) fall back
+// to a 6x6x6 color cube. On 256-color displays the colors go into the program's logical palette
+// (PC_RESERVED entries changed with AnimatePalette, drawn with DIB_PAL_COLORS); on other displays
+// they are the DIB's color table. [Win32s] Video=24 asks for 24-bit true color. Windows NT and 95
+// take the 16-bit frame as it is (BI_BITFIELDS) on displays with more than 256 colors.
 BYTE* SurfBuf;
 static BYTE *surfMem;
 static DWORD surfMemSize;
 
 enum { VID_8 = 8, VID_16 = 16, VID_24 = 24 };
+enum { PAL_COLORS = 236 };      // 256 minus the 20 static colors of a palette display
 static int vidMode = VID_8;
 static int dispBits;
 static bool palDisplay, vidReady, vidDither;
 static HPALETTE hPal;
 static BYTE lutCube[65536];     // RGB565 -> cube index 0..215
-static BYTE lutOut[65536];      // RGB565 -> index in the DIB's color table
-static BYTE cubeMap[216];       // cube index -> DIB color table index
+static BYTE frameIndex[65536];  // RGB565 -> index of the color in this frame's palette
+static WORD frameStamp[65536];  // frame number in which frameIndex[] was set
+static WORD frameNo;
+static WORD frameColors[256];   // the palette as RGB565 colors
+static int frameCount;          // entries in use; 0: the color cube
+static bool frameCube;          // the palette currently holds the cube
+static DWORD paletteSerial;     // changes whenever the palette changes
 static BYTE *dibMem;
 static DWORD dibMemSize;
 static struct { BITMAPINFOHEADER h; DWORD c[256]; } bmi;
 static BYTE r5[32], g6[64];
-static DWORD statFrames, statStart, statPresent, statConvert, statLoops;
+static DWORD statFrames, statStart, statPresent, statConvert, statCube, statPalette;
 
 static char iniPath[MAX_PATH];
 static const char *IniFile()
@@ -49,8 +59,7 @@ struct WinGApi {
    BYTE* bits;
    int width, height;
    bool topDown;
-   DWORD colors[256];
-   bool colorsSet;
+   DWORD serial;                // paletteSerial of the color table
 } wing;
 
 static bool WinGLoad()
@@ -88,35 +97,17 @@ static void WinGFail()
    wing.bits = NULL;
 }
 
-// Palette entries of the display after our logical palette was realized (identity mapping for WinG).
-static DWORD sysColors[256];
-static bool sysColorsValid;
-static void RebuildLut()
+static DWORD CubeRGB(int i)
 {
-   int i;
-   if (!palDisplay || !wing.usable) {
-      memcpy(lutOut, lutCube, sizeof(lutOut));
-      for (i = 0; i < 216; ++i) cubeMap[i] = (BYTE)i;
-      sysColorsValid = false;
-      return;
-   }
-   HDC dc = GetDC(NULL);
-   PALETTEENTRY pe[256];
-   UINT n = GetSystemPaletteEntries(dc, 0, 256, pe);
-   ReleaseDC(NULL, dc);
-   if (n != 256) { memcpy(lutOut, lutCube, sizeof(lutOut)); sysColorsValid = false; return; }
-   for (i = 0; i < 256; ++i) sysColors[i] = ((DWORD)pe[i].peRed << 16) | ((DWORD)pe[i].peGreen << 8) | pe[i].peBlue;
-   for (i = 0; i < 216; ++i) {
-      int cr = (i / 36) * 51, cg = ((i / 6) % 6) * 51, cb = (i % 6) * 51, best = 0, bestD = 1 << 30, k;
-      for (k = 0; k < 256; ++k) {
-         int dr = pe[k].peRed - cr, dg = pe[k].peGreen - cg, db = pe[k].peBlue - cb, d = dr * dr + dg * dg + db * db;
-         if (d < bestD) { bestD = d; best = k; }
-      }
-      cubeMap[i] = (BYTE)best;
-   }
-   for (i = 0; i < 65536; ++i) lutOut[i] = cubeMap[lutCube[i]];
-   sysColorsValid = true;
-   wing.colorsSet = false;
+   return ((DWORD)((i / 36) * 51) << 16) | ((DWORD)(((i / 6) % 6) * 51) << 8) | (DWORD)((i % 6) * 51);
+}
+
+static DWORD ColorRGB(int i)
+{
+   if (frameCube) return i < 216 ? CubeRGB(i) : 0;
+   if (i >= frameCount) return 0;
+   WORD p = frameColors[i];
+   return ((DWORD)r5[p >> 11] << 16) | ((DWORD)g6[(p >> 5) & 63] << 8) | r5[p & 31];
 }
 
 static void BuildVideoTables()
@@ -129,17 +120,20 @@ static void BuildVideoTables()
       r = (rr * 5 + 127) / 255; g = (gg * 5 + 127) / 255; b = (bb * 5 + 127) / 255;
       lutCube[i] = (BYTE)(r * 36 + g * 6 + b);
    }
-   struct { WORD ver, num; PALETTEENTRY e[216]; } lp;
+   // The logical palette: PC_RESERVED entries so that AnimatePalette can change them per frame.
+   static struct { WORD ver, num; PALETTEENTRY e[PAL_COLORS]; } lp;
    lp.ver = 0x300;
-   lp.num = 216;
-   for (i = 0; i < 216; ++i) {
-      lp.e[i].peRed = (BYTE)((i / 36) * 51);
-      lp.e[i].peGreen = (BYTE)(((i / 6) % 6) * 51);
-      lp.e[i].peBlue = (BYTE)((i % 6) * 51);
-      lp.e[i].peFlags = PC_NOCOLLAPSE;
+   lp.num = PAL_COLORS;
+   for (i = 0; i < PAL_COLORS; ++i) {
+      DWORD c = i < 216 ? CubeRGB(i) : 0;
+      lp.e[i].peRed = (BYTE)(c >> 16); lp.e[i].peGreen = (BYTE)(c >> 8); lp.e[i].peBlue = (BYTE)c;
+      lp.e[i].peFlags = PC_RESERVED;
    }
    if (hPal) DeleteObject(hPal);
    hPal = CreatePalette((LOGPALETTE*)&lp);
+   frameCube = true;
+   frameCount = 0;
+   ++paletteSerial;
 }
 
 static void VideoSetup()
@@ -161,11 +155,10 @@ static void VideoSetup()
    else if (want == 16 && !win32s) vidMode = VID_16;
    else vidMode = win32s ? VID_8 : VID_16;
    vidDither = GetPrivateProfileInt("Win32s", "Dither", 0, IniFile()) != 0;
-   if (vidMode == VID_8 && WinGLoad() == false) { }
-   RebuildLut();
+   if (vidMode == VID_8) WinGLoad();
    W32sTrace("video: display %d bits%s, output %d-bit%s%s", dispBits, palDisplay ? " (palette)" : "", vidMode,
              (vidMode == VID_8 && wing.usable) ? ", WinG" : "", win32s ? ", Win32s" : "");
-   statFrames = 0; statPresent = 0; statConvert = 0; statStart = timeGetTime();
+   statFrames = statPresent = statConvert = statCube = statPalette = 0; statStart = timeGetTime();
 }
 
 static void RealizeOurPalette(HDC dc, bool background)
@@ -173,6 +166,69 @@ static void RealizeOurPalette(HDC dc, bool background)
    if (!palDisplay || !hPal) return;
    SelectPalette(dc, hPal, background);
    RealizePalette(dc);
+}
+
+// Finds the colors of the frame (w x h of RGB565 rows) and makes them the palette. Returns the
+// RGB565 -> index table to convert it with.
+static const BYTE *FramePalette(const BYTE *src, int spitch, int w, int h)
+{
+   static WORD found[PAL_COLORS];
+   int n = 0, x, y;
+   if (++frameNo == 0) { memset(frameStamp, 0, sizeof(frameStamp)); frameNo = 1; }
+   for (y = 0; y < h && n <= PAL_COLORS; ++y) {
+      const WORD *s = (const WORD *)(src + y * spitch);
+      for (x = 0; x < w; ++x) {
+         WORD p = s[x];
+         if (frameStamp[p] == frameNo) continue;
+         frameStamp[p] = frameNo;
+         if (n == PAL_COLORS) { n = PAL_COLORS + 1; break; }
+         found[n] = p;
+         frameIndex[p] = (BYTE)n++;
+      }
+   }
+   bool cube = n > PAL_COLORS || vidDither;
+   bool changed;
+   if (cube) {
+      changed = !frameCube;
+      frameCube = true;
+      frameCount = 0;
+      ++statCube;
+   } else {
+      // Keep the entries of colors that stay, so the palette changes as little as possible: in the
+      // order of the previous palette, then the new colors.
+      static WORD order[PAL_COLORS];
+      int m = 0, i;
+      changed = frameCube || n != frameCount;
+      if (!frameCube) {
+         for (i = 0; i < frameCount; ++i) {
+            WORD p = frameColors[i];
+            if (frameStamp[p] == frameNo && m < n) { order[m] = p; frameIndex[p] = (BYTE)m; ++m; frameStamp[p] = (WORD)(frameNo ^ 0x8000); }
+            else changed = true;
+         }
+      }
+      for (i = 0; i < n; ++i) {
+         WORD p = found[i];
+         if (frameStamp[p] == frameNo) { order[m] = p; frameIndex[p] = (BYTE)m; ++m; changed = true; }
+      }
+      for (i = 0; i < n; ++i) frameStamp[order[i]] = frameNo;
+      memcpy(frameColors, order, n * sizeof(WORD));
+      frameCount = n;
+      frameCube = false;
+   }
+   if (changed) {
+      ++paletteSerial;
+      ++statPalette;
+      if (palDisplay && hPal) {
+         static PALETTEENTRY pe[PAL_COLORS];
+         int i;
+         for (i = 0; i < PAL_COLORS; ++i) {
+            DWORD c = ColorRGB(i);
+            pe[i].peRed = (BYTE)(c >> 16); pe[i].peGreen = (BYTE)(c >> 8); pe[i].peBlue = (BYTE)c; pe[i].peFlags = PC_RESERVED;
+         }
+         AnimatePalette(hPal, 0, PAL_COLORS, pe);
+      }
+   }
+   return frameCube ? lutCube : frameIndex;
 }
 
 static BYTE *GetDib(DWORD bytes)
@@ -185,8 +241,9 @@ static BYTE *GetDib(DWORD bytes)
    return dibMem;
 }
 
-// 565 -> 8-bit indices, rows written bottom-up unless the target is top-down.
-static void Convert8(const BYTE *src, int spitch, BYTE *dst, int dpitch, int w, int h, bool bottomUp, int kx = 1, int ky = 1)
+// 565 -> 8-bit indices through map, rows written bottom-up unless the target is top-down, each
+// pixel repeated kx times and each row ky times.
+static void Convert8(const BYTE *map, const BYTE *src, int spitch, BYTE *dst, int dpitch, int w, int h, bool bottomUp, int kx, int ky)
 {
    int x, y, j;
    for (y = 0; y < h; ++y) {
@@ -202,13 +259,13 @@ static void Convert8(const BYTE *src, int spitch, BYTE *dst, int dpitch, int w, 
             if (rr < 0) rr = 0; else if (rr > 255) rr = 255;
             if (gg < 0) gg = 0; else if (gg > 255) gg = 255;
             if (bb < 0) bb = 0; else if (bb > 255) bb = 255;
-            d[x] = cubeMap[((rr * 5 + 127) / 255) * 36 + ((gg * 5 + 127) / 255) * 6 + (bb * 5 + 127) / 255];
+            d[x] = (BYTE)(((rr * 5 + 127) / 255) * 36 + ((gg * 5 + 127) / 255) * 6 + (bb * 5 + 127) / 255);
          }
       } else {
          for (x = 0; x + 4 <= w; x += 4) {
-            d[x] = lutOut[s[x]]; d[x + 1] = lutOut[s[x + 1]]; d[x + 2] = lutOut[s[x + 2]]; d[x + 3] = lutOut[s[x + 3]];
+            d[x] = map[s[x]]; d[x + 1] = map[s[x + 1]]; d[x + 2] = map[s[x + 2]]; d[x + 3] = map[s[x + 3]];
          }
-         for (; x < w; ++x) d[x] = lutOut[s[x]];
+         for (; x < w; ++x) d[x] = map[s[x]];
       }
       if (kx > 1) {
          for (x = w - 1; x >= 0; --x) {
@@ -245,7 +302,16 @@ static void InitBmi(int w, int h, int bits)
    bmi.h.biCompression = BI_RGB;
 }
 
-static bool PresentWinG(HDC dc, const RECT &client, int sw0, int sh0, int kx, int ky)
+static void ColorTable(RGBQUAD *rgb)
+{
+   int i;
+   for (i = 0; i < 256; ++i) {
+      DWORD c = ColorRGB(i);
+      rgb[i].rgbRed = (BYTE)(c >> 16); rgb[i].rgbGreen = (BYTE)(c >> 8); rgb[i].rgbBlue = (BYTE)c; rgb[i].rgbReserved = 0;
+   }
+}
+
+static bool PresentWinG(HDC dc, const RECT &client, const BYTE *map, int sw0, int sh0, int kx, int ky)
 {
    int sw = sw0 * kx, sh = sh0 * ky;
    if (!wing.usable) return false;
@@ -261,6 +327,7 @@ static bool PresentWinG(HDC dc, const RECT &client, int sw0, int sh0, int kx, in
       info.h.biPlanes = 1;
       info.h.biCompression = BI_RGB;
       info.h.biClrUsed = 256;
+      ColorTable(info.colors);
       void* bits = NULL;
       HBITMAP bitmap = wing.createBitmap(wing.dc, (BITMAPINFO*)&info, &bits);
       W32sTrace("WinG: %dx%d bitmap %08lX, %s", sw, sh, (DWORD)bitmap, wing.topDown ? "top-down" : "bottom-up");
@@ -271,21 +338,16 @@ static bool PresentWinG(HDC dc, const RECT &client, int sw0, int sh0, int kx, in
       wing.bits = (BYTE*)bits;
       wing.width = sw;
       wing.height = sh;
-      wing.colorsSet = false;
+      wing.serial = paletteSerial - 1;
    }
-   if (!wing.colorsSet) {
+   if (wing.serial != paletteSerial) {
       RGBQUAD rgb[256];
-      int i;
-      for (i = 0; i < 256; ++i) {
-         DWORD c = sysColorsValid ? sysColors[i] :
-                   (i < 216 ? ((DWORD)((i / 36) * 51) << 16) | ((DWORD)(((i / 6) % 6) * 51) << 8) | (DWORD)((i % 6) * 51) : 0);
-         rgb[i].rgbRed = (BYTE)(c >> 16); rgb[i].rgbGreen = (BYTE)(c >> 8); rgb[i].rgbBlue = (BYTE)c; rgb[i].rgbReserved = 0;
-      }
+      ColorTable(rgb);
       wing.setColors(wing.dc, 0, 256, rgb);
-      wing.colorsSet = true;
+      wing.serial = paletteSerial;
    }
    DWORD tb = timeGetTime();
-   Convert8(SurfBuf, SurfaceX * 2, wing.bits, (sw + 3) & ~3, sw0, sh0, !wing.topDown, kx, ky);
+   Convert8(map, SurfBuf, SurfaceX * 2, wing.bits, (sw + 3) & ~3, sw0, sh0, !wing.topDown, kx, ky);
    statConvert += timeGetTime() - tb;
    int dw = client.right - client.left, dh = client.bottom - client.top;
    BOOL done = (dw == sw && dh == sh) ? wing.blit(dc, client.left, client.top, sw, sh, wing.dc, 0, 0)
@@ -302,9 +364,16 @@ static void PresentFrame()
    int sw = BlitArea.right - BlitArea.left, sh = BlitArea.bottom - BlitArea.top;
    if (sw <= 0 || sh <= 0 || sw > (int)SurfaceX || sh > (int)SurfaceY) return;
    DWORD t0 = timeGetTime(), tc = 0, tb;
+   const BYTE *map = NULL;
+   if (vidMode == VID_8) {
+      tb = timeGetTime();
+      map = FramePalette(SurfBuf, SurfaceX * 2, sw, sh);
+      tc = timeGetTime() - tb;
+   }
    HDC dc = GetDC(hMainWindow);
    if (!dc) return;
    SetStretchBltMode(dc, COLORONCOLOR);
+   // Realized before every draw: DIB_PAL_COLORS indices refer to the palette selected into the DC.
    RealizeOurPalette(dc, false);
    int cw = client.right, ch = client.bottom;
    int kx = 1, ky = 1;
@@ -313,7 +382,7 @@ static void PresentFrame()
       kx = cw / sw; ky = ch / sh;
       if (kx > 4 || ky > 4) kx = ky = 1;
    }
-   if (vidMode == VID_8 && PresentWinG(dc, client, sw, sh, kx, ky)) {
+   if (vidMode == VID_8 && PresentWinG(dc, client, map, sw, sh, kx, ky)) {
    } else if (vidMode == VID_16) {
       InitBmi(SurfaceX, -sh, 16);
       bmi.h.biCompression = BI_BITFIELDS;
@@ -336,20 +405,15 @@ static void PresentFrame()
       int pitch = (sw * kx + 3) & ~3, i;
       BYTE *bits = GetDib(pitch * sh * ky);
       if (bits) {
-         tb = timeGetTime(); Convert8(SurfBuf, SurfaceX * 2, bits, pitch, sw, sh, true, kx, ky); tc = timeGetTime() - tb;
+         tb = timeGetTime(); Convert8(map, SurfBuf, SurfaceX * 2, bits, pitch, sw, sh, true, kx, ky); tc += timeGetTime() - tb;
          InitBmi(sw * kx, sh * ky, 8);
          bmi.h.biClrUsed = 256;
          if (palDisplay) {
             WORD *idx = (WORD *)bmi.c;
-            for (i = 0; i < 256; ++i) idx[i] = (WORD)(i < 216 ? i : 0);
+            for (i = 0; i < 256; ++i) idx[i] = (WORD)(i < PAL_COLORS ? i : 0);
             StretchDIBits(dc, 0, 0, cw, ch, 0, 0, sw * kx, sh * ky, bits, (BITMAPINFO*)&bmi, DIB_PAL_COLORS, SRCCOPY);
          } else {
-            for (i = 0; i < 256; ++i) {
-               DWORD c = i < 216 ? ((DWORD)((i / 36) * 51) << 16) | ((DWORD)(((i / 6) % 6) * 51) << 8) | (DWORD)((i % 6) * 51) : 0;
-               bmi.c[i] = c;      // RGBQUAD: blue, green, red, reserved
-               ((RGBQUAD*)bmi.c)[i].rgbRed = (BYTE)(c >> 16); ((RGBQUAD*)bmi.c)[i].rgbGreen = (BYTE)(c >> 8);
-               ((RGBQUAD*)bmi.c)[i].rgbBlue = (BYTE)c; ((RGBQUAD*)bmi.c)[i].rgbReserved = 0;
-            }
+            ColorTable((RGBQUAD *)bmi.c);
             StretchDIBits(dc, 0, 0, cw, ch, 0, 0, sw * kx, sh * ky, bits, (BITMAPINFO*)&bmi, DIB_RGB_COLORS, SRCCOPY);
          }
       }
@@ -359,9 +423,10 @@ static void PresentFrame()
    ++statFrames;
    DWORD now = timeGetTime();
    if (now - statStart >= 5000) {
-      W32sTrace("video: %lu frames in %lu ms, %lu ms in present (%lu ms converting) (%lux%lu -> %dx%d, %d-bit%s)", statFrames, now - statStart,
-                statPresent, statConvert, (DWORD)sw, (DWORD)sh, cw, ch, vidMode, wing.usable ? ", WinG" : "");
-      statFrames = 0; statPresent = 0; statConvert = 0; statStart = now;
+      W32sTrace("video: %lu frames in %lu ms, %lu ms in present (%lu ms converting) (%lux%lu -> %dx%d, %d-bit%s), %lu palette changes, %lu cube frames, %d colors",
+                statFrames, now - statStart, statPresent, statConvert, (DWORD)sw, (DWORD)sh, cw, ch, vidMode, wing.usable ? ", WinG" : "",
+                statPalette, statCube, frameCube ? -1 : frameCount);
+      statFrames = statPresent = statConvert = statCube = statPalette = 0; statStart = now;
    }
 }
 

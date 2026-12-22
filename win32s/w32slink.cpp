@@ -37,14 +37,20 @@ extern "C" {
 extern "C" DWORD W32sMs(void)
 {
    static int mode;               // 0 deciding, 1 timeGetTime, 2 GetTickCount
-   static DWORD tick0, mm0, offset, lastMm, lastMove;
+   static DWORD tick0, mm0, offset, lastMm, lastMove, lastTick, same;
    DWORD tick = GetTickCount();
+   // Under WinOS/2 the clocks of a Windows session may only advance while it yields: when the time has
+   // not changed for many calls (the emulator waiting for the next frame), give up the time slice.
+   if (tick == lastTick) { if (++same >= 2000) { same = 0; Sleep(1); tick = GetTickCount(); } }
+   else { lastTick = tick; same = 0; }
    if (mode == 2) return tick + offset;
    DWORD mm = timeGetTime();
    if (mode == 1) {
-      if (mm != lastMm) { lastMm = mm; lastMove = tick; return mm + offset; }
-      if (tick - lastMove < 250) return mm + offset;
-      W32sTrace("clock: timeGetTime stopped at %lu, using GetTickCount", mm);
+      // Forward and in step with GetTickCount (within a second): keep it.
+      if (mm != lastMm && (LONG)(mm - lastMm) > 0 && (LONG)((mm - lastMm) - (tick - lastMove)) < 1000) { lastMm = mm; lastMove = tick; return mm + offset; }
+      if (mm == lastMm && tick - lastMove < 250) return mm + offset;
+      W32sTrace("clock: timeGetTime went from %lu to %lu in %lu ms of GetTickCount, using GetTickCount", lastMm, mm, tick - lastMove);
+      mm = lastMm + (tick - lastMove);
       offset = mm + offset - tick;
       mode = 2;
       return tick + offset;
@@ -139,10 +145,20 @@ extern "C" char *W32sGetenv(const char *name)
    char value[512];
    int k;
    if (!name || !*name) return NULL;
-   GetPrivateProfileString("Environment", name, "\x01", value, sizeof(value), IniFile());
-   if (value[0] == 1)
+   // Look the name up in the list of keys: Windows 3.1 and 95 do not return the default for a
+   // missing key reliably, so a sentinel default cannot tell "absent" from "present".
+   static char keys[2048];
+   char *key;
+   bool found = false;
+   DWORD n = GetPrivateProfileString("Environment", NULL, "", keys, sizeof(keys), IniFile());
+   for (key = keys; n && *key; key += strlen(key) + 1)
+      if (!lstrcmpi(key, name)) { found = true; break; }
+   if (found) GetPrivateProfileString("Environment", key, "", value, sizeof(value), IniFile());
+   else
    {
       DWORD n = GetEnvironmentVariable(name, value, sizeof(value));
+      static int traced;
+      if (n && traced++ < 40) W32sTrace("getenv: %s from the environment (%lu): %.40s", name, n, value);
       if (!n || n >= sizeof(value)) return NULL;
    }
    for (k = 0; k < used; ++k)
@@ -162,6 +178,7 @@ extern "C" void ImportDirectX()
    static char names[2048];
    char *name;
    DWORD n = GetPrivateProfileString("Environment", NULL, "", names, sizeof(names), IniFile());
+   W32sTrace("code: ImportDirectX at %08lX", (DWORD)ImportDirectX);
    for (name = names; n && *name; name += strlen(name) + 1)
       W32sTrace("environment: %s=%s", name, W32sGetenv(name));
 }
@@ -176,7 +193,9 @@ static __int64 totalMs;
 static __int64 W32sNow(void)
 {
    DWORD now = timeGetTime();
-   totalMs += (DWORD)(now - lastTime);
+   DWORD step = now - lastTime;
+   if (lastTime && step > 1000) step = 0;   // a clock jump must not make the emulator catch up for ages
+   totalMs += step;
    lastTime = now;
    return totalMs * 1000;
 }
@@ -316,11 +335,9 @@ BOOL InputRead(void)
       MouseMoveX = (float)(p.x - c.x);
       MouseMoveY = (float)(p.y - c.y);
       if (p.x != c.x || p.y != c.y) SetCursorPos(c.x, c.y);
-      DWORD b = 0;
-      if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) b |= 1;
-      if (GetAsyncKeyState(VK_RBUTTON) & 0x8000) b |= 2;
-      if (GetAsyncKeyState(VK_MBUTTON) & 0x8000) b |= 4;
-      MouseButton = b | msgButtons;
+      DWORD nb = PhysicalButtons();
+      if (nb != MouseButton) W32sTrace("mouse: buttons %lu", nb);
+      MouseButton = nb;
    }
    return TRUE;
 }
@@ -2028,8 +2045,8 @@ void WinUpdateDevices()
    if (!InputEn) return;
    for (i = 0; i < 256; i++)
    {
+      if (keyLatch[i] && GetTickCount() - keyLatch[i] > 150) keyLatch[i] = 0;
       keys2[i] = (keyDown[i] || keyLatch[i]) ? 0x80 : 0;
-      keyLatch[i] = 0;
    }
 #ifdef ZSNES_138N
    if (testEscapeDown) keys2[1] = 0x80;
@@ -2178,31 +2195,44 @@ int GetMouseButton(void)
 #ifdef ZSNES_137N
    if (testGuiMouse && GUIOn2) return testLeftButton;
 #endif
-   RECT rc1;
-   { static int n; if (MouseButton && n < 20) { ++n; W32sTrace("mouse buttons %lu", MouseButton); } }
    if (MouseButton == 1) MouseButtonPressed = 1;
       else MouseButtonPressed = 0;
-   if (MouseButton&2)
+   // Right button in the GUI of a window: move the window with the cursor. The cursor is shown and
+   // left alone while moving (no recentering), messages keep being dispatched so the program stays
+   // responsive, and the loop ends when the button is released or the window loses the focus.
+   if ((MouseButton & 2) && T36HZEnabled && FullScreen == 0 && !Moving)
    {
-   while (MouseButton != 0 && T36HZEnabled && FullScreen == 0)
-   {
-         Moving = 1;
-         X += MouseMoveX;
-         Y += MouseMoveY;
-         if (X < 0)X = 0;
-         if (X > (GetSystemMetrics(SM_CXSCREEN) - WindowWidth)) X = (GetSystemMetrics(SM_CXSCREEN) - WindowWidth);
-         if (Y < 0)Y=0;
-         if (Y > (GetSystemMetrics(SM_CYSCREEN) - WindowHeight)) Y = (GetSystemMetrics(SM_CYSCREEN) - WindowHeight);
-         InputRead();
-         initwinvideo();
+      POINT grab, p;
+      RECT start;
+      MSG m;
+      MouseUnacquire();
+      Moving = 1;
+      GetCursorPos(&grab);
+      GetWindowRect(hMainWindow, &start);
+      DWORD began = GetTickCount();
+      while (IsActivated && (PhysicalButtons() & 2) && GetTickCount() - began < 60000)
+      {
+         while (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
+         GetCursorPos(&p);
+         int nx = start.left + p.x - grab.x, ny = start.top + p.y - grab.y;
+         if (nx < 0) nx = 0;
+         if (nx > GetSystemMetrics(SM_CXSCREEN) - (int)WindowWidth) nx = GetSystemMetrics(SM_CXSCREEN) - WindowWidth;
+         if (ny < 0) ny = 0;
+         if (ny > GetSystemMetrics(SM_CYSCREEN) - (int)WindowHeight) ny = GetSystemMetrics(SM_CYSCREEN) - WindowHeight;
+         if (nx != X || ny != Y)
+         {
+            X = nx; Y = ny;
+            SetWindowPos(hMainWindow, NULL, X, Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+         }
+         Sleep(10);
       }
-   }
-   if (Moving == 1)
-   {
+      MainWindowX = (short)X; MainWindowY = (short)Y;
       Moving = 0;
-      initwinvideo();
-   }
-   return((int) MouseButton);
+      MouseButton = 0;
+      MouseMoveX = MouseMoveY = 0;
+      if (IsActivated) MouseAcquire();
+      PresentFrame();
+   }   return((int) MouseButton);
 }
 
 void SetMouseMinX(int MinX)

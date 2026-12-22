@@ -2,7 +2,10 @@
 // There is no DirectInput. Key messages carry the scan code that DirectInput numbers keys by, so the
 // key table is indexed like DIK_*: scan code, plus 0x80 for extended keys. A key tapped between two
 // polls still counts once (the latch).
-static BYTE keyDown[256], keyLatch[256];
+static BYTE keyDown[256];
+// Time of the last press: a key tapped and released between two frames still reads as pressed for
+// 150 ms, so slow guests (a frame can take 80 ms under WinOS/2) see short taps.
+static DWORD keyLatch[256];
 static BYTE msgButtons;
 static bool mouseAcq;
 
@@ -31,8 +34,9 @@ static void KeyMsg(WPARAM vk, LPARAM lp, bool down)
    }
    if (!scan || scan > 0x7F) return;
    int dik = scan | (ext ? 0x80 : 0);
+   { static int n; if (n < 40) { ++n; W32sTrace("key: vk %02X scan %02X %s", (unsigned)vk, dik, down ? "down" : "up"); } }
    keyDown[dik] = down;
-   if (down) keyLatch[dik] = 1;
+   if (down) keyLatch[dik] = GetTickCount() | 1;
 }
 
 static void ClearKeys()
@@ -53,10 +57,26 @@ static POINT MouseCenter()
    return c;
 }
 
+extern DWORD Moving;
+// Mouse buttons from the hardware state. GetAsyncKeyState reports physical buttons, so swapped
+// buttons are swapped back. Button messages are not used: an up message that goes to another
+// window would leave a button held forever.
+static DWORD PhysicalButtons()
+{
+   bool swap = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+   DWORD b = 0;
+   if (GetAsyncKeyState(swap ? VK_RBUTTON : VK_LBUTTON) & 0x8000) b |= 1;
+   if (GetAsyncKeyState(swap ? VK_LBUTTON : VK_RBUTTON) & 0x8000) b |= 2;
+   if (GetAsyncKeyState(VK_MBUTTON) & 0x8000) b |= 4;
+   return b;
+}
+
 static void MouseAcquire()
 {
-   if (mouseAcq || !hMainWindow || !InputEn) return;
+   // Not while the window is moved or inactive: recentering the cursor would fight the user.
+   if (mouseAcq || !hMainWindow || !InputEn || Moving || !IsActivated) return;
    mouseAcq = true;
+   W32sTrace("mouse: acquired");
    POINT c = MouseCenter();
    SetCursorPos(c.x, c.y);
    SetCursor(NULL);
@@ -66,6 +86,7 @@ void MouseUnacquire()
 {
    if (!mouseAcq) return;
    mouseAcq = false;
+   W32sTrace("mouse: released");
    SetCursor(LoadCursor(NULL, IDC_ARROW));
 }
 
