@@ -438,6 +438,8 @@ static int wss_find_dma(int dma)
   return 0;
 }
 
+extern unsigned char NOptNoSoundDetect;
+
 /* Finds the codec (or uses WSSConfig) and its DMA channel. On return
    *port and *dma hold what was found, for the configuration dialog. */
 int SndWssDetect(unsigned *port, int *dma)
@@ -463,6 +465,12 @@ static int wss_open(int quiet)
   unsigned port = 0;
   int dma = -1;
   SndWssSettings(&port, &dma);
+  /* ZSNES-N options: Don't Autodetect Sound. Without WSSConfig, the usual codec address and
+     DMA channel instead of a search (the DETECT button still searches). */
+  if (NOptNoSoundDetect) {
+    if (!port) port = 0x530;
+    if (dma < 0) dma = 1;
+  }
   if (!SndWssDetect(&port, &dma)) return 0;
   if (!SndDosAlloc(&wss_ring, WSS_RING * 4, 0x10000)) return 0;
   if (!quiet) printf("Windows Sound System codec at %Xh, DMA %u\n", wss_port, wss_dma);

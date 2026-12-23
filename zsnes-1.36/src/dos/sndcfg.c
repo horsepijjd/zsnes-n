@@ -27,6 +27,7 @@ extern int SndGusProbe(unsigned port);
 extern int SndWssProbe(unsigned port);
 extern int SndWssDetect(unsigned *port, int *dma);
 extern const char *SndPciProbe(void);
+extern unsigned char NOptNoSoundDetect;
 
 static int cfg_dev;
 static char cfg_status[48];
@@ -250,6 +251,8 @@ static const char *sb_auto(void)
 {
   static int done;
   static char found[32];
+  /* ZSNES-N options: Don't Autodetect Sound (the DETECT button still probes). */
+  if (NOptNoSoundDetect) return NULL;
   if (!done) {
     sbcfg c;
     done = 1;
@@ -493,6 +496,7 @@ static const char *cfg_status_text(void)
   case SND_DEV_SB:
     if (SoundCfgSB[0]) return "SETTINGS OVERRIDE BLASTER";
     if (env_blaster()) return "FROM SET BLASTER";
+    if (NOptNoSoundDetect) return "NO SET BLASTER, NOT DETECTED";
     return sb_auto() ? "NO SET BLASTER, DETECTED" : "NO SOUND BLASTER FOUND";
   case SND_DEV_GUS: return SoundCfgGUS[0] ? "SETTINGS OVERRIDE ULTRASND" : "FROM SET ULTRASND";
   case SND_DEV_SPEAKER: return "NO SETTINGS";

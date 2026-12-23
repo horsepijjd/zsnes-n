@@ -1,6 +1,6 @@
 # Runs a Win32s build on this computer with ZTEST.SFC in its own directory, takes PrintWindow
 # screenshots and returns the trace. -Ini adds lines to the [Win32s] section (DirectX=0 forces
-# the WinG/GDI front end), -Cfg adds zsnes.cfg lines (NODIRECTX = 1).
+# the WinG/GDI front end), -Cfg writes zsnesw.cfg lines (NoDirectX = 1).
 param([ValidateSet('137','138','139')][string]$Release = '137', [string]$Out = 'C:\Users\john\work\zsnes-test\host-run',
       [string[]]$Ini = @(), [string[]]$Cfg = @(), [int]$Seconds = 8, [string]$Tag = 'run', [switch]$Gui)
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,7 @@ Copy-Item $exe $dir
 Copy-Item 'C:\Users\john\work\zsnes-test\ZTEST.SFC' $dir
 $name = Split-Path -Leaf $exe
 Set-Content -Encoding Ascii (Join-Path $dir ([IO.Path]::ChangeExtension($name, '.INI'))) (@('[Win32s]', 'Trace=1') + $Ini)
-if ($Cfg) { Set-Content -Encoding Ascii (Join-Path $dir 'zsnes.cfg') $Cfg }
+if ($Cfg) { Set-Content -Encoding Ascii (Join-Path $dir 'zsnesw.cfg') $Cfg }
 $arguments = if ($Gui) { '' } else { 'ZTEST.SFC' }
 $p = Start-Process (Join-Path $dir $name) -ArgumentList $arguments -WorkingDirectory $dir -PassThru
 try {

@@ -762,6 +762,14 @@ ProcessMouseButtons:
     popad
 .nogameinfoback
 %endif
+%ifdef ZSNES_137N
+    cmp byte[GUICBHold],AboutNOptsButton
+    jne .nonoptions
+    mov ebx,NOptsWindow
+    call OpenGUISubWindow
+    jmp .nohomepage
+.nonoptions
+%endif
 %ifdef ZSNES_139N
 EXTSYM NetCryptoSelect
     cmp byte[GUICBHold],AboutCryptoButton
@@ -1141,6 +1149,10 @@ GUIWinClicked:
 %ifdef SOUND_CFG_WINDOW
     cmp ebx,SoundCfgWindow
     je near DisplaySoundCfgClick
+%endif
+%ifdef ZSNES_137N
+    cmp ebx,NOptsWindow
+    je near DisplayNOptsClick
 %endif
     ret
 
@@ -3367,29 +3379,8 @@ DisplayGUIAboutClick:
     GUIPHoldbutton AboutCryptoX,AboutCryptoY,AboutCryptoRight,AboutCryptoBottom,AboutCryptoButton
     GUIPHoldbutton AboutCryptoX,AboutConnectionY,AboutCryptoRight,AboutConnectionBottom,AboutConnectionButton
 %endif
-%ifdef PUBLIC_SELECTOR
-    GUIPButtonHole 157,63,byte[RomTransfer],1
-    GUIPButtonHole 177,63,byte[RomTransfer],0
-%endif
 %ifdef ZSNES_137N
-    mov bl,[SantaMode]
-    mov bh,[AprilMode]
-    GUIPButtonHole 143,24,byte[SantaMode],0
-    GUIPButtonHole 161,24,byte[SantaMode],1
-    GUIPButtonHole 178,24,byte[SantaMode],2
-    GUIPButtonHole 143,36,byte[AprilMode],0
-    GUIPButtonHole 161,36,byte[AprilMode],1
-    GUIPButtonHole 178,36,byte[AprilMode],2
-    cmp bl,[SantaMode]
-    jne .applyholiday
-    cmp bh,[AprilMode]
-    je .noholiday
-.applyholiday
-    call UpdateSeasonalTitle
-    and al,1
-    mov [OkaySC],al
-    ret
-.noholiday
+    GUIPHoldbutton AboutNOptsX,AboutNOptsY,AboutNOptsRight,AboutNOptsBottom,AboutNOptsButton
 %endif
 ;    cmp byte[OSPort],3
 ;    jne near .nowin32
@@ -3398,6 +3389,44 @@ DisplayGUIAboutClick:
 %endif
 ;.nowin32
     ret
+
+%ifdef ZSNES_137N
+; ZSNES-N options window (guiwindp.inc): the holiday and ROM transfer choices, then check boxes.
+DisplayNOptsClick:
+    mov bl,[SantaMode]
+    mov bh,[AprilMode]
+    GUIPButtonHole 123,24,byte[SantaMode],0
+    GUIPButtonHole 141,24,byte[SantaMode],1
+    GUIPButtonHole 158,24,byte[SantaMode],2
+    GUIPButtonHole 123,36,byte[AprilMode],0
+    GUIPButtonHole 141,36,byte[AprilMode],1
+    GUIPButtonHole 158,36,byte[AprilMode],2
+%ifdef PUBLIC_SELECTOR
+    GUIPButtonHole 141,48,byte[RomTransfer],1
+    GUIPButtonHole 158,48,byte[RomTransfer],0
+%endif
+%ifdef MULTI_REMOTE
+    GUIClickCButton 8,62,byte[NOptShowInternet]
+    GUIClickCButton 8,74,byte[NOptShowModem]
+    GUIClickCButton 8,86,byte[NOptShowIPX]
+%endif
+%ifdef __WIN32__
+    GUIClickCButton 8,98,byte[NOptNoDirectX]
+%endif
+%ifdef __MSDOS__
+    GUIClickCButton 8,98,byte[NOptNoSoundDetect]
+%endif
+    cmp bl,[SantaMode]
+    jne .applyholiday
+    cmp bh,[AprilMode]
+    je .noholiday
+.applyholiday
+    call UpdateSeasonalTitle
+    and al,1
+    mov [OkaySC],al
+.noholiday
+    ret
+%endif
 
 %ifdef ZSNES_139N
 
@@ -3484,7 +3513,8 @@ DisplayAlgorithmsClick:
     ret
 %endif
 
-%ifdef ZSNES_139N
+%ifdef ZSNES_137N
+; The ZSNES-N options window opens from the About box in every N release.
 %define GUI_SUB_WINDOWS 1
 %endif
 %ifdef SOUND_CFG_WINDOW

@@ -223,14 +223,14 @@ extern "C" void ImportDirectX(void)
    }
 }
 
-// "Don't use DirectX" (ZSNES-N options): NODIRECTX = 1 in zsnes.cfg. ImportDirectX runs before
+// "Don't use DirectX" (ZSNES-N options): NoDirectX = 1 in zsnesw.cfg. ImportDirectX runs before
 // cfgload.asm reads that file, so this looks for the line itself, in the same place (the current
 // directory, which is where ZSNES starts).
 extern "C" int W32sConfigNoDirectX(void)
 {
    char line[160];
    int set = 0;
-   FILE *file = fopen("zsnes.cfg", "r");
+   FILE *file = fopen("zsnesw.cfg", "r");
    if (!file) return 0;
    while (fgets(line, sizeof line, file)) {
       char *p = line, *q;

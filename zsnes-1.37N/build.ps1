@@ -205,6 +205,9 @@ try {
     $support = Join-Path $obj.FullName 'rel137.obj'
     Invoke-Checked cl @('/nologo','/c','/O2','/MT',$arch,"/Fo$support",'win/rel137.c')
     $objects += $support
+    $options = Join-Path $obj.FullName 'nopts.obj'
+    Invoke-Checked cl @('/nologo','/c','/O2','/MT',$arch,'/D__WIN32__',"/Fo$options",'nopts.c')
+    $objects += $options
     $sa1 = Join-Path $obj.FullName 'sa1dma.obj'
     Invoke-Checked cl @('/nologo','/c','/O2','/MT',$arch,"/Fo$sa1",'chips/sa1dma.c')
     $objects += $sa1

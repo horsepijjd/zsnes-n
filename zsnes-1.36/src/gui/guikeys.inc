@@ -442,6 +442,8 @@ GUIgetcurrentinput:
 %ifdef ZSNES_137N
     cmp ebx,11
     je near GUIAboutKeys
+    cmp ebx,NOptsWindow
+    je near GUINOptsKeys
 %endif
 %ifdef SOUND_CFG_WINDOW
     cmp ebx,SoundCfgWindow

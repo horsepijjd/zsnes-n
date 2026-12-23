@@ -199,8 +199,10 @@ EXTSYM initipx
 EXTSYM selc0040
 EXTSYM ModemCheckRing
 EXTSYM ModemCheckDCD
+EXTSYM NOptShowInternet,NOptShowModem,NOptShowIPX,NOptNoDirectX,NOptNoSoundDetect
 %ifdef MULTI_REMOTE
 EXTSYM ModemCheckCable
+EXTSYM NOptNetMenu,NOptNetRows,NOptNetMap
 %endif
 %ifdef DOS_INTERNET
 ; Watt-32 address settings in the Internet window (dos/netwatt.c).
@@ -294,9 +296,10 @@ MenuDat2 db 8, 3,1,1,0,1,1,1,0,2,0,0
 MenuDat3 db 10, 3,1,1,1,1,0,1,0,1,1,2,0
 MenuDat4 db 2, 3,1,2,0
 %ifdef MULTI_REMOTE
-MenuDat5 db 2, 3,1,2,0
+; Rebuilt from the ZSNES-N options before the menu is drawn (NOptNetMenu, nopts.c).
+NEWSYM MenuDat5, db 2, 3,1,2,0
 %else
-MenuDat5 db 1, 3,2,0
+NEWSYM MenuDat5, db 1, 3,2,0
 %endif
 MenuDat6 db 6, 3,1,1,1,1,0,2,0
 
@@ -340,9 +343,11 @@ GUICheatMenuData
         db 1,'ADD CODE    ',0
         db 1,'BROWSE      ',0
         db 1,'SEARCH      ',0
-GUINetPlayMenuData
 %ifdef MULTI_REMOTE
+NEWSYM GUINetPlayMenuData
         db 1,'INTERNET    ',0
+%else
+NEWSYM GUINetPlayMenuData
 %endif
         db 1,'MODEM       ',0
         db 1,'IPX         ',0
@@ -736,7 +741,6 @@ SoundCfgWindow equ 19
 %else
 SoundCfgWindow equ 18
 %endif
-GUIWindowSlots equ SoundCfgWindow+1
 SoundCfgX equ 38
 SoundCfgY equ 40
 SoundCfgWidth equ 180
@@ -748,9 +752,27 @@ SoundCfgValueRight equ 170
 SoundCfgButtonY equ 94
 SoundCfgButtonBottom equ SoundCfgButtonY+11
 SoundCfgStatusY equ 111
-%else
-GUIWindowSlots equ GUIWindowCount
 %endif
+; ZSNES-N options window (Misc > About > N OPTIONS, nopts.c), after the release's windows.
+%ifdef SOUND_CFG_WINDOW
+NOptsWindow equ SoundCfgWindow+1
+%elifdef ZSNES_139N
+NOptsWindow equ 22
+%elifdef PUBLIC_SELECTOR
+NOptsWindow equ 19
+%else
+NOptsWindow equ 18
+%endif
+GUIWindowSlots equ NOptsWindow+1
+NOptsX equ 30
+NOptsY equ 30
+NOptsWidth equ 196
+NOptsHeight equ 118
+AboutNOptsButton equ 101
+AboutNOptsX equ 118
+AboutNOptsRight equ 182
+AboutNOptsY equ 14
+AboutNOptsBottom equ AboutNOptsY+11
 GUIwinorder times GUIWindowSlots db 0
 GUIwinpos   times GUIWindowSlots db 0
 GUIwinactiv times GUIWindowSlots db 0
@@ -779,6 +801,14 @@ GUIwinposxo dd 0,5   ,60  ,30  ,55  ,50  ,35  ,5   ,30  ,10   ,10   ,AboutX,65  
 %endif
              dd SoundCfgX
 %endif
+%ifndef ZSNES_139N
+%ifdef PUBLIC_SELECTOR
+%ifndef SOUND_CFG_WINDOW
+             dd 0                ; ROMTransferWindow (placed by its own code)
+%endif
+%endif
+%endif
+             dd NOptsX
 GUIwinposyo dd 0,20  ,70  ,30  ,20  ,20  ,20  ,20  ,30  ,20   ,20   ,20  ,60  ,30  ,65  ,50  ,22  ,60
 %ifdef ZSNES_139N
              dd 0,28,38,35
@@ -791,6 +821,14 @@ GUIwinposyo dd 0,20  ,70  ,30  ,20  ,20  ,20  ,20  ,30  ,20   ,20   ,20  ,60  ,3
 %endif
              dd SoundCfgY
 %endif
+%ifndef ZSNES_139N
+%ifdef PUBLIC_SELECTOR
+%ifndef SOUND_CFG_WINDOW
+             dd 0
+%endif
+%endif
+%endif
+             dd NOptsY
 GUIwinsizex dd 0,244 ,126 ,189 ,167 ,170 ,188 ,244 ,8*16,235  ,240  ,AboutWidth,9*16,8*16,9*16,140 ,250 ,160
 %ifdef PUBLIC_SELECTOR
 ROMTransferWindow equ 18
@@ -802,6 +840,7 @@ ROMTransferWindow equ 18
 %ifdef SOUND_CFG_WINDOW
              dd SoundCfgWidth
 %endif
+             dd NOptsWidth
 GUIwinsizey dd 0,190 ,3*16,166 ,190 ,192 ,188 ,191 ,40  ,189  ,150  ,AboutHeight,42  ,40  ,42  ,70  ,190 ,100
 %ifdef PUBLIC_SELECTOR
              dd 46
@@ -812,6 +851,7 @@ GUIwinsizey dd 0,190 ,3*16,166 ,190 ,192 ,188 ,191 ,40  ,189  ,150  ,AboutHeight
 %ifdef SOUND_CFG_WINDOW
              dd SoundCfgHeight
 %endif
+             dd NOptsHeight
 GUIwinptr   db 0
 
 GUItextcolor db 0,0,0,0,0
@@ -893,6 +933,7 @@ curgsval db 0
 SubPalTable times 256 db 1      ; Corresponding Gray Scale Color
 %ifdef MULTI_REMOTE
 NEWSYM WhichRemote, dd 0         ; Modem = 1, IPX = 2, TCP/IP = 4
+NOptNetKind db 0                ; the chosen NETPLAY menu row: 0 Internet, 1 modem, 2 IPX
 %else
 WhichRemote dd 0                ; Modem = 1, IPX = 2, TCP/IP = 4
 %endif
@@ -3848,23 +3889,33 @@ GUITryMenuItem:
     mov byte[CNetType],0
 .nomod
 %ifdef MULTI_REMOTE
-    ; Rows are INTERNET, MODEM, IPX.
+    ; The rows are the shown kinds of INTERNET, MODEM and IPX: NOptNetMap gives the kind of each.
+    push eax
+    mov al,[GUIcrowpos]
+    cmp al,[NOptNetRows]
+    pop eax
+    jae near .nonet
     GUICheckMenuItem 8, 0
     GUICheckMenuItem 8, 1
     GUICheckMenuItem 8, 2
     cmp byte[CNetType],10
     jae near .nonet
-    cmp byte[GUIcrowpos],0
+    push eax
+    movzx eax,byte[GUIcrowpos]
+    mov al,[NOptNetMap+eax]
+    mov [NOptNetKind],al
+    pop eax
+    cmp byte[NOptNetKind],0
     jne .nodosinternet
     mov byte[CNetType],4
     call GetHostName
     jmp .nonet
 .nodosinternet
-    cmp byte[GUIcrowpos],2
+    cmp byte[NOptNetKind],2
     jne .noipx
     mov byte[CNetType],7
 .noipx
-    cmp byte[GUIcrowpos],1
+    cmp byte[NOptNetKind],1
     jne near .nonet
     mov byte[CNetType],1
     jmp .nonet
@@ -4055,6 +4106,13 @@ DisplayBoxes:
     call DisplayAlgorithmsWindow
     jmp .finstuff
 .noalgorithms
+%endif
+%ifdef ZSNES_137N
+    cmp al,NOptsWindow
+    jne .nonopts
+    call DisplayNOptsWindow
+    jmp .finstuff
+.nonopts
 %endif
 %ifdef SOUND_CFG_WINDOW
     cmp al,SoundCfgWindow
@@ -4414,7 +4472,21 @@ DisplayMenu:
 ;    je near .menu5b
 %if %isdef(__MSDOS__) || %isdef(ZSNES_W32S)
 %ifdef MULTI_REMOTE
+    ; Only the netplay kinds the ZSNES-N options show (1 to 3 rows).
+    pushad
+    call NOptNetMenu
+    popad
+    cmp byte[NOptNetRows],2
+    ja .netmenu3
+    je .netmenu2
+    GUIDrawMenuM 140,16,10,1,GUINetPlayMenuData,142,145,22,29,48 ;19+1*10
+    jmp .netmenudrawn
+.netmenu2
+    GUIDrawMenuM 140,16,10,2,GUINetPlayMenuData,142,145,22,39,48 ;19+2*10
+    jmp .netmenudrawn
+.netmenu3
     GUIDrawMenuM 140,16,10,3,GUINetPlayMenuData,142,145,22,49,48 ;19+3*10
+.netmenudrawn
 %else
     GUIDrawMenuM 140,16,10,2,GUINetPlayMenuData,142,145,22,39,48 ;19+2*10
 %endif

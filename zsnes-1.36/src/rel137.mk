@@ -8,7 +8,7 @@ ifeq ($(RELEASE),139)
 NDEFS += -DZSNES_139N
 endif
 ZIPOBJ = zip/romfile.o zip/romarch.o zip/zpng.o
-MAINOBJ += win/netrepl.o win/rel137.o chips/sa1dma.o burn.o
+MAINOBJ += win/netrepl.o win/rel137.o nopts.o chips/sa1dma.o burn.o
 BURN_SOURCE ?= ../../zsnes_1_51/src/effects/burn.c
 
 burn.o: $(BURN_SOURCE)

@@ -16,6 +16,8 @@
 ;Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
 %include "macros.mac"
+; ZSNES-N options (nopts.c): read from every KEY = VALUE line, written where the template has %^.
+EXTSYM NOptConfigLine,NOptCfgBuild,NOptCfgText
 %ifdef DOS_INTERNET
 EXTSYM DOSNetMode,DOSNetIP,DOSNetMask,DOSNetGateway,DOSNetDNS,DOSNetConfigLine
 %endif
@@ -345,6 +347,22 @@ NEWSYM DOScreatenewcfg
     mov [.temp],bl
     mov byte[.temp2],0
 .yframeskip
+    cmp al,'^'
+    jne .nonopts
+    pushad
+    call NOptCfgBuild
+    popad
+    mov ebx,NOptCfgText
+.noptschar
+    mov al,[ebx]
+    test al,al
+    jz near .loop
+    mov [edi],al
+    inc edi
+    inc ecx
+    inc ebx
+    jmp .noptschar
+.nonopts
     checkitemcfg '1', [.temp],.check1
     checkitemcfg '2', [.temp2],.check2
     checkitemcfg '3', [pl1contrl],.check3
@@ -858,6 +876,8 @@ db 'NetMask = %y',13,10
 db 'NetGateway = %z',13,10
 db 'NetDNS = %!',13,10
 %endif
+db '',13,10
+db '%^',13,10
 .cfgfilesize equ $-.cfgfiledata
 
 NEWSYM getcfg
@@ -1016,6 +1036,14 @@ NEWSYM getcfg
     ret
 
 .process
+    pushad
+    push dword[.strlenb]
+    push dword .stringb
+    push dword[.strlena]
+    push dword .stringa
+    call NOptConfigLine
+    add esp,16
+    popad
 %ifdef DOS_INTERNET
     pushad
     push dword[.strlenb]

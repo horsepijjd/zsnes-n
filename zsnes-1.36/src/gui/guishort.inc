@@ -10,6 +10,24 @@
 %ifdef ZSNES_137N
 GUIAboutKeys:
     and dh,0DFh
+    ShortcutButton 'N',AboutNOptsButton
+%ifdef ZSNES_139N
+    ShortcutButton 'E',AboutCryptoButton
+    ShortcutButton 'C',AboutConnectionButton
+%endif
+    ret
+
+; ZSNES-N options window: the underlined letters.
+%macro NOptsToggle 2
+    cmp dh,%1
+    jne %%next
+    xor byte[%2],1
+    ret
+%%next:
+%endmacro
+
+GUINOptsKeys:
+    and dh,0DFh
     cmp dh,'S'
     jne .april
     mov ebx,SantaMode
@@ -24,18 +42,24 @@ GUIAboutKeys:
     jb .update
     mov byte[ebx],0
 .update:
-    jmp DisplayGUIAboutClick.applyholiday
+    call UpdateSeasonalTitle
+    and al,1
+    mov [OkaySC],al
+    ret
 .other:
 %ifdef PUBLIC_SELECTOR
-    cmp dh,'R'
-    jne .buttons
-    xor byte[RomTransfer],1
-    ret
-.buttons:
+    NOptsToggle 'R',RomTransfer
 %endif
-%ifdef ZSNES_139N
-    ShortcutButton 'E',AboutCryptoButton
-    ShortcutButton 'C',AboutConnectionButton
+%ifdef MULTI_REMOTE
+    NOptsToggle 'I',NOptShowInternet
+    NOptsToggle 'M',NOptShowModem
+    NOptsToggle 'X',NOptShowIPX
+%endif
+%ifdef __WIN32__
+    NOptsToggle 'D',NOptNoDirectX
+%endif
+%ifdef __MSDOS__
+    NOptsToggle 'A',NOptNoSoundDetect
 %endif
     ret
 %endif

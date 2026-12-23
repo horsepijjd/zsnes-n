@@ -5803,18 +5803,85 @@ AprilOption db 'APRIL FOOLS',0
 CartOption db 'ROM XFER',0
 %endif
 
-%macro AboutHolidayLabels 1
-%ifdef PUBLIC_SELECTOR
-    MnemonicShadow %1,11,90+%1,65+%1,CartOption,0
-    GUIOuttextwin2 11,152+%1,76+%1,HolidayOn
-    GUIOuttextwin2 11,170+%1,76+%1,HolidayOff
+NOptsTitle db 'ZSNES-N OPTIONS',0
+NOptsButtonText db 'N OPTIONS',0
+%ifdef MULTI_REMOTE
+NOptsInternet db 'SHOW INTERNET NETPLAY',0
+NOptsModem db 'SHOW MODEM NETPLAY',0
+NOptsIPX db 'SHOW IPX NETPLAY',0
 %endif
-    GUIOuttextwin2 11,132+%1,14+%1,HolidayAuto
-    GUIOuttextwin2 11,158+%1,14+%1,HolidayOn
-    GUIOuttextwin2 11,172+%1,14+%1,HolidayOff
-    MnemonicShadow %1,11,111+%1,26+%1,SantaOption,0
-    MnemonicShadow %1,11,75+%1,38+%1,AprilOption,6
+%ifdef __WIN32__
+NOptsDirectX db "DON'T USE DIRECTX (RESTART)",0
+%endif
+%ifdef __MSDOS__
+NOptsSound db "DON'T AUTODETECT SOUND",0
+%endif
+
+; The options window: the holiday and ROM transfer choices that were in the About box, then the
+; check boxes. Labels are drawn twice, shadow first (%1 = 1, with the underlined shortcut).
+%macro NOptsLabels 1
+    GUIOuttextwin2 NOptsWindow,112+%1,14+%1,HolidayAuto
+    GUIOuttextwin2 NOptsWindow,138+%1,14+%1,HolidayOn
+    GUIOuttextwin2 NOptsWindow,152+%1,14+%1,HolidayOff
+    MnemonicShadow %1,NOptsWindow,91+%1,26+%1,SantaOption,0
+    MnemonicShadow %1,NOptsWindow,55+%1,38+%1,AprilOption,6
+%ifdef PUBLIC_SELECTOR
+    MnemonicShadow %1,NOptsWindow,71+%1,50+%1,CartOption,0
+%endif
+%ifdef MULTI_REMOTE
+    MnemonicShadow %1,NOptsWindow,21+%1,66+%1,NOptsInternet,5
+    MnemonicShadow %1,NOptsWindow,21+%1,78+%1,NOptsModem,5
+    MnemonicShadow %1,NOptsWindow,21+%1,90+%1,NOptsIPX,7
+%endif
+%ifdef __WIN32__
+    MnemonicShadow %1,NOptsWindow,21+%1,102+%1,NOptsDirectX,0
+%endif
+%ifdef __MSDOS__
+    MnemonicShadow %1,NOptsWindow,21+%1,102+%1,NOptsSound,6
+%endif
 %endmacro
+
+%macro NOptsCheckBox 3
+    mov dword[GUITemp],GUIIconDataCheckBoxUC
+    cmp byte[%3],1
+    jne %%unchecked
+    mov dword[GUITemp],GUIIconDataCheckBoxC
+%%unchecked
+    GUIDisplayIconWin NOptsWindow,%1,%2,[GUITemp]
+%endmacro
+
+DisplayNOptsWindow:
+    GUIDrawWindowBox NOptsWindow,NOptsTitle
+    mov byte[GUItextcolor],223
+    NOptsLabels 1
+    mov byte[GUItextcolor],221
+    cmp byte[GUIWincoladd],0
+    je .labels
+    mov byte[GUItextcolor],222
+.labels
+    NOptsLabels 0
+    GUIDisplayButtonHole NOptsWindow,123,24,byte[SantaMode],0
+    GUIDisplayButtonHole NOptsWindow,141,24,byte[SantaMode],1
+    GUIDisplayButtonHole NOptsWindow,158,24,byte[SantaMode],2
+    GUIDisplayButtonHole NOptsWindow,123,36,byte[AprilMode],0
+    GUIDisplayButtonHole NOptsWindow,141,36,byte[AprilMode],1
+    GUIDisplayButtonHole NOptsWindow,158,36,byte[AprilMode],2
+%ifdef PUBLIC_SELECTOR
+    GUIDisplayButtonHole NOptsWindow,141,48,byte[RomTransfer],1
+    GUIDisplayButtonHole NOptsWindow,158,48,byte[RomTransfer],0
+%endif
+%ifdef MULTI_REMOTE
+    NOptsCheckBox 8,62,NOptShowInternet
+    NOptsCheckBox 8,74,NOptShowModem
+    NOptsCheckBox 8,86,NOptShowIPX
+%endif
+%ifdef __WIN32__
+    NOptsCheckBox 8,98,NOptNoDirectX
+%endif
+%ifdef __MSDOS__
+    NOptsCheckBox 8,98,NOptNoSoundDetect
+%endif
+    ret
 %endif
 
 DisplayGUIAbout:
@@ -5830,6 +5897,9 @@ DisplayGUIAbout:
 %endif
 %ifndef __LINUX__
     DrawGUIButton 11,90,50,175,60,GUIGUIAboutText8,65,0,0
+%endif
+%ifdef ZSNES_137N
+    DrawGUIButton 11,AboutNOptsX,AboutNOptsY,AboutNOptsRight,AboutNOptsBottom,NOptsButtonText,AboutNOptsButton,0,0,0
 %endif
     sub byte[GUItextcolor],15
     GUIOuttextwin2 11,6,16,GUIGUIAboutText1
@@ -5876,26 +5946,6 @@ DisplayGUIAbout:
 .zero
     GUIOuttextwin2 11,5,35,GUIGUIAboutText2
     GUIOuttextwin2 11,5,75,GUIGUIAboutText5
-%ifdef ZSNES_137N
-    mov byte[GUItextcolor],223
-    AboutHolidayLabels 1
-    mov byte[GUItextcolor],221
-    cmp byte[GUIWincoladd],0
-    je .holidaylabels
-    mov byte[GUItextcolor],222
-.holidaylabels
-    AboutHolidayLabels 0
-%ifdef PUBLIC_SELECTOR
-    GUIDisplayButtonHole 11,157,63,byte[RomTransfer],1
-    GUIDisplayButtonHole 11,177,63,byte[RomTransfer],0
-%endif
-    GUIDisplayButtonHole 11,143,24,byte[SantaMode],0
-    GUIDisplayButtonHole 11,161,24,byte[SantaMode],1
-    GUIDisplayButtonHole 11,178,24,byte[SantaMode],2
-    GUIDisplayButtonHole 11,143,36,byte[AprilMode],0
-    GUIDisplayButtonHole 11,161,36,byte[AprilMode],1
-    GUIDisplayButtonHole 11,178,36,byte[AprilMode],2
-%endif
     ret
 
 %ifdef ZSNES_139N
