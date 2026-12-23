@@ -9,10 +9,10 @@ With [Use Joypad1](joypad1.md) active, **Start** toggles ordinary keyboard input
 | Where | Keys |
 | --- | --- |
 | Misc > GUI Opns | **I** Fire Effect, **P** Old Netplay UI |
-| Misc > About | **N** N Options, **E** Encryption, **C** Connection Info |
-| Misc > About > N Options | **S** Santa, **F** April Fools, **R** ROM Xfer, **I** Show Internet Netplay, **M** Show Modem Netplay, **X** Show IPX Netplay, **D** Don't Use DirectX (Windows), **A** Don't Autodetect Sound (DOS) |
+| Misc > About | **M** Misc Options, **E** Encryption, **C** Connection Info |
+| Misc > About > Misc Options | **S** Santa, **F** April Fools, **R** ROM Xfer, **I** Show Internet Netplay, **M** Show Modem Netplay, **X** Show IPX Netplay, **D** Don't Use DirectX (Windows), **A** Don't Autodetect Sound (DOS), Joypad1 default mode **N** Navigation, **O** Mouse, **B** Disabled, keyboard off in **V** Navigation, **U** Mouse |
 
-In GUI Opns, **F** keeps its original 1.36 assignment to Filtered GUI. Santa and April Fools each cycle through Auto, On and Off. Old Netplay UI and ROM Xfer are available from 1.38N. The [N Options window](win32s/README.md#zsnes-n-options-all-platforms) holds the choices that were in the About box. Encryption and Connection Info are available from 1.39N.
+In GUI Opns, **F** keeps its original 1.36 assignment to Filtered GUI. Santa and April Fools each cycle through Auto, On and Off. Old Netplay UI and ROM Xfer are available from 1.38N. The [Misc Options window](win32s/README.md#zsnes-n-options-all-platforms) (titled ZSNES-N Options) holds the choices that were in the About box and the [Joypad1 defaults](joypad1.md#defaults-in-misc-options). Encryption and Connection Info are available from 1.39N.
 
 ## Public lobby and directory
 
