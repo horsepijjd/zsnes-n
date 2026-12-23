@@ -36,6 +36,7 @@ void DirectCreateIntent(void) {
     if (PublicConnected && !ClientPlayed) {
 #ifdef ZSNES_139N
         NetCryptoAdvertise();
+        NetCryptoPrepare();
 #endif
         create_at=NetTicks()|1;
     }
@@ -57,7 +58,12 @@ void DirectObserve(const char *s) {
             mode_port=p;mode_udp=!_stricmp(mode,"UDP");
         }
     } else if (!_strnicmp(s,"/CREATE ",8)) DirectCreateIntent();
-    else if (!_strnicmp(s,"/J ",3)) join_at=NetTicks()|1;
+    else if (!_strnicmp(s,"/J ",3)) {
+#ifdef ZSNES_139N
+        NetCryptoPrepare();
+#endif
+        join_at=NetTicks()|1;
+    }
 }
 static void report(char type,const char *token) {
     unsigned char p[33];p[0]=type;memcpy(p+1,token,32);CartSend(p,33);

@@ -23,6 +23,14 @@
 #error ZSNES 1.39N needs a TLS 1.3 and DTLS 1.3 only wolfSSL build
 #endif
 
+#ifdef ZSNES_W32S
+/* Handshake timing in the Win32s port's trace file (Trace=1 in the INI file). */
+extern void W32sTrace(const char *, ...);
+#define NC_TRACE(args) W32sTrace args
+#else
+#define NC_TRACE(args)
+#endif
+
 typedef struct {
     SOCKET socket;
     WOLFSSL_CTX *context;
@@ -517,6 +525,15 @@ static int tcp_data_negotiate(int requested, int server, int negotiated, SOCKET 
            !memcmp(request, data_request, sizeof request) && tcp_data_pair(1, listener);
 }
 
+void NetCryptoPrepare(void)
+{
+#ifdef ZSNES_W32S
+    /* Win32s, NT 3.1 and Windows 95 RTM collect their timing entropy here, before the connection,
+       because it can take longer than the server and the peer wait for a handshake. */
+    load_settings();
+    if (mode != NET_CRYPTO_OFF) WinNetEntropyPrepare();
+#endif
+}
 int NetCryptoStart(SOCKET socket, int udp, int server, const char *hostname, SOCKET listener)
 {
     WOLFSSL_METHOD *method;
@@ -597,8 +614,13 @@ int NetCryptoStart(SOCKET socket, int udp, int server, const char *hostname, SOC
                                 wolfSSL_check_domain_name(active.session, hostname)) != WOLFSSL_SUCCESS) goto fail;
     } else if (!server && verify) goto fail;
     retry = started = NetTicks();
+    NC_TRACE(("crypto: %s %s handshake starts", udp ? "DTLS" : "TLS", server ? "server" : "client"));
     do {
+#ifdef ZSNES_W32S
+        NetMillis call = NetTicks();
+#endif
         result = server ? wolfSSL_accept(active.session) : wolfSSL_connect(active.session);
+        NC_TRACE(("crypto: handshake step %d after %lu ms took %lu ms", result, (unsigned long)(call - started), (unsigned long)(NetTicks() - call)));
         if (result == WOLFSSL_SUCCESS) {
             const char *cipher = wolfSSL_get_cipher_name(active.session);
             int group = wolfSSL_get_negotiated_group(active.session);
@@ -635,6 +657,7 @@ int NetCryptoStart(SOCKET socket, int udp, int server, const char *hostname, SOC
                              (verify ? "CERTIFICATE VERIFIED" : "CERTIFICATE VERIFICATION OFF");
             snprintf(cipher_name, sizeof cipher_name, "%s", cipher ? cipher : "");
             snprintf(group_name, sizeof group_name, "%s", name ? name : "");
+            NC_TRACE(("crypto: %s, %s, %s after %lu ms", status, cipher_name, group_name, (unsigned long)(NetTicks() - started)));
             return 1;
         }
         error = wolfSSL_get_error(active.session, result);
@@ -647,6 +670,7 @@ int NetCryptoStart(SOCKET socket, int udp, int server, const char *hostname, SOC
             retry = NetTicks();
         }
     } while ((NetMillis)(NetTicks() - started) < 8000);
+    NC_TRACE(("crypto: handshake failed after %lu ms, error %d", (unsigned long)(NetTicks() - started), error));
 fail:
     NetCryptoClose(socket);
     status = failure;

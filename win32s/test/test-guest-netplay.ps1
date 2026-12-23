@@ -13,7 +13,9 @@ param([ValidateSet('nt31','w95','wfw','os2')][string]$Os = 'nt31',
       [switch]$DisableRollback, [string[]]$Extra = @(),
       # Encrypted netplay (1.39N): All or Data, with the server certificate checked against -CA.
       [ValidateSet('','All','Data')][string]$SecureNetplay = '', [string]$Certificate = 'C:\Users\john\work\zsnes-test\certs\cert.pem',
-      [string]$Key = 'C:\Users\john\work\zsnes-test\certs\key.pem', [string]$CA = 'C:\Users\john\work\zsnes-test\certs\ca.pem')
+      [string]$Key = 'C:\Users\john\work\zsnes-test\certs\key.pem', [string]$CA = 'C:\Users\john\work\zsnes-test\certs\ca.pem',
+      # Guest client: no ML-KEM hybrid groups, prefer X25519 and ChaCha20 (fast enough for an emulated 1990s CPU).
+      [switch]$Classic)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/zvm.ps1"
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -27,7 +29,7 @@ $shots = Join-Path $script:ZT $Os
 $tag = "np-$Release-$Transport$(if ($SecureNetplay) { "-$SecureNetplay" })"
 New-Item -ItemType Directory -Force $shots | Out-Null
 # The hooks run inside test-three-player.ps1, so they take their settings from global variables.
-$global:ZG = @{ Os = $Os; Exe = $exeName; Ini = $iniName; Client = (Resolve-Path $GuestClient).Path; Boot = $boot; Shots = $shots; Tag = $tag; Here = $PSScriptRoot; Polls = 0; Secure = $SecureNetplay; CA = $CA }
+$global:ZG = @{ Os = $Os; Exe = $exeName; Ini = $iniName; Client = (Resolve-Path $GuestClient).Path; Boot = $boot; Shots = $shots; Tag = $tag; Here = $PSScriptRoot; Polls = 0; Secure = $SecureNetplay; CA = $CA; Classic = [bool]$Classic }
 
 $start = {
     param($pad, $protocol, $environment, $dir, $saveDir)
@@ -44,7 +46,11 @@ $start = {
     if ($g.Secure) {
         # As test-three-player.ps1 sets up its own clients: forced mode, certificate check, the CA bundle.
         $mode = if ($g.Secure -eq 'All') { 1 } else { 2 }
-        Set-Content -Encoding Ascii (Join-Path $np 'ZNET.CFG') ("ZNET1 $mode 1 0 1" + (' 0' * 9) + ' 0 0 1')
+        # Methods: X25519+ML-KEM-768, P256+ML-KEM-768, P384+ML-KEM-1024, X25519, P256, P384, AES-128-GCM,
+        # AES-256-GCM, CHACHA20-POLY1305; 0 allow, 1 prefer, 2 disallow (zsnes-1.36/src/win/netcrypt.c).
+        $methods = if ($g.Classic) { ' 2 2 2 1 0 0 0 0 1' } else { ' 0' * 9 }
+        $custom = if ($g.Classic) { 1 } else { 0 }
+        Set-Content -Encoding Ascii (Join-Path $np 'ZNET.CFG') ("ZNET1 $mode 1 $custom 1" + $methods + ' 0 0 1')
         Copy-Item $g.CA (Join-Path $np 'CACERT.PEM')
     }
     if (Test-Path -LiteralPath (Join-Path $dir 'CACERT.PEM')) { Copy-Item -LiteralPath (Join-Path $dir 'CACERT.PEM') -Destination $np }

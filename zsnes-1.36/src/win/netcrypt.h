@@ -6,6 +6,7 @@ int NetCryptoMode(void);
 int NetCryptoForced(void);
 void NetCryptoSetNextMode(int mode);
 void NetCryptoAdvertise(void);
+void NetCryptoPrepare(void);
 int NetCryptoStart(SOCKET socket, int udp, int server, const char *hostname, SOCKET listener);
 void NetCryptoClose(SOCKET socket);
 int NetCryptoRead(SOCKET socket, void *data, int len, int flags);

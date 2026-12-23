@@ -146,9 +146,67 @@ static int seed_from(unsigned char *out, unsigned int size,
     return -1;
 }
 
+#ifdef ZSNES_W32S
+#include <wolfssl/wolfcrypt/sha256.h>
+extern void W32sTrace(const char *, ...);
+/* Win32s, Windows NT 3.1 and Windows 95 RTM have no CryptoAPI random source, and the CPUs they run on
+   have no RDRAND, so every seed comes from wolfSSL's timing entropy. Collecting it takes seconds on
+   such a machine, and a TLS handshake needs several seeds, which makes it miss the server's 10 s
+   limit. So the timing entropy is collected once (256 bits, with wolfSSL's health tests) and each
+   seed is then SHA-256 of that pool, a counter and the current cycle count; the pool is replaced
+   by a hash of itself after every seed so earlier seeds cannot be recomputed from it. */
+static unsigned char pool[WC_SHA256_DIGEST_SIZE];
+static int have_pool;
+
+/* Collects the pool; netplay calls it before it connects, as the handshake has no time for it. */
+int WinNetEntropyPrepare(void)
+{
+    DWORD start;
+    if (have_pool) return 1;
+    start = GetTickCount();
+    if (!timing_seed(pool, sizeof pool)) {
+        W32sTrace("rng: timing entropy failed after %lu ms", GetTickCount() - start);
+        return 0;
+    }
+    W32sTrace("rng: 256 bits of timing entropy (%s) in %lu ms", timing_uses_tsc ? "TSC" : "QueryPerformanceCounter",
+              GetTickCount() - start);
+    have_pool = 1;
+    return 1;
+}
+
+static int timing_seed_once(unsigned char *out, unsigned int size)
+{
+    static unsigned __int64 counter;
+    wc_Sha256 sha;
+    unsigned char block[WC_SHA256_DIGEST_SIZE];
+    if (!WinNetEntropyPrepare()) return 0;
+    while (size) {
+        unsigned __int64 now = WinNetEntropyClock();
+        unsigned int n = size < sizeof block ? size : sizeof block;
+        ++counter;
+        if (wc_InitSha256(&sha) || wc_Sha256Update(&sha, pool, sizeof pool) ||
+            wc_Sha256Update(&sha, (const unsigned char *)&counter, sizeof counter) ||
+            wc_Sha256Update(&sha, (const unsigned char *)&now, sizeof now) || wc_Sha256Final(&sha, block))
+            return 0;
+        memcpy(out, block, n);
+        out += n;
+        size -= n;
+    }
+    if (wc_InitSha256(&sha) || wc_Sha256Update(&sha, pool, sizeof pool) ||
+        wc_Sha256Update(&sha, (const unsigned char *)"ratchet", 7) || wc_Sha256Final(&sha, pool))
+        return 0;
+    memset(block, 0, sizeof block);
+    return 1;
+}
+#endif
+
 int WinNetRandomSeed(unsigned char *out, unsigned int size)
 {
+#ifdef ZSNES_W32S
+    return seed_from(out, size, system_seed, hardware_seed, timing_seed_once);
+#else
     return seed_from(out, size, system_seed, hardware_seed, timing_seed);
+#endif
 }
 
 /* Keep the certificate store optional at process load time as well. */

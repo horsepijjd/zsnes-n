@@ -211,6 +211,9 @@ int InitTCP()
    connected_udp=0;
    host_shared_port=direct_accepted=0;
 #endif
+#ifdef ZSNES_139N
+   NetCryptoPrepare();
+#endif
    return NetStartup();
 }
 
