@@ -16,8 +16,8 @@ static DWORD waveWritten, waveHead, waveQueued, waveTarget, waveRate, waveAlign,
 static int waveBits = 16;       // 8 when the driver only plays 8-bit samples (Sound Blaster 1.x/2.0)
 static bool waveDownmix;        // the emulator makes stereo but the device plays mono
 
-BYTE PrevStereoSound;
-DWORD PrevSoundQuality;
+extern BYTE PrevStereoSound;
+extern DWORD PrevSoundQuality;
 
 static void CloseWave()
 {

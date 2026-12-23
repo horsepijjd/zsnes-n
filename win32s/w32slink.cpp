@@ -70,60 +70,33 @@ extern "C" DWORD W32sMs(void)
 #include "resource.h"
 #include <string.h>
 
-DWORD WindowWidth = 256;
-DWORD WindowHeight = 224;
-
-DWORD FullScreen=0;
-DWORD Moving=0;
-DWORD SoundBufferSize=1024*18;
-DWORD FirstSound=1;
-
-int SoundEnabled=1;
-
-DWORD FirstActivate = 1;
+// The globals that both front ends use are defined, with the same initial values, by the original
+// winlink.cpp, which is linked in for the DirectX path (win32s/w32sdisp.cpp picks the front end).
+extern DWORD WindowWidth, WindowHeight, FullScreen, Moving, SoundBufferSize, FirstSound;
+extern int SoundEnabled;
+extern DWORD FirstActivate;
 
 #define BYTE   unsigned char
 #define WORD   unsigned short
 #define DWORD  unsigned long
 
-extern "C" { HWND hMainWindow; }
+extern "C" { extern HWND hMainWindow; extern HINSTANCE hInst; }
 
-extern "C"
-{
-HINSTANCE hInst;
-}
-
-RECT                    rcWindow;
+extern RECT rcWindow;
 int                     SndDummy;
 
-DWORD                   BitDepth;
-DWORD                   GBitMask;
-BYTE                    BackColor=0;
-DEVMODE                 mode;
+extern DWORD BitDepth, GBitMask;
+extern BYTE BackColor;
+extern DEVMODE mode;
 
-float                   MouseMinX=0;
-float                   MouseMaxX=256;
-float                   MouseMinY=0;
-float                   MouseMaxY=223;
-float                   MouseX;
-float                   MouseY;
-float                   MouseMoveX;
-float                   MouseMoveY;
-int                     MouseMove2X;
-int                     MouseMove2Y;
-BYTE                    MouseButtonPressed;
-
-DWORD                   SurfaceX=0;
-DWORD                   SurfaceY=0;
-
-BYTE                    IsActivated=1;
-BYTE                    AltTimer=0;
-WORD                    PrevRes=0;
-RECT                    BlitArea;
-
-extern "C" {
-DWORD                   MouseButton;
-}
+extern float MouseMinX, MouseMaxX, MouseMinY, MouseMaxY, MouseX, MouseY, MouseMoveX, MouseMoveY;
+extern int MouseMove2X, MouseMove2Y;
+extern BYTE MouseButtonPressed;
+extern DWORD SurfaceX, SurfaceY;
+extern BYTE IsActivated, AltTimer;
+extern WORD PrevRes;
+extern RECT BlitArea;
+extern "C" { extern DWORD MouseButton; }
 
 extern "C" void FreeDirectX()
 {
@@ -188,7 +161,7 @@ extern "C" void ImportDirectX()
 #define UPDATE_TICKS_GUI 1000/36       // milliseconds per world update
 #define UPDATE_TICKS_UDP 1000/60       // milliseconds per world update
 
-_int64 start, end, freq, update_ticks_pc, start2, end2, update_ticks_pc2;
+extern _int64 start, end, freq, update_ticks_pc, start2, end2, update_ticks_pc2;
 static DWORD lastTime;
 static __int64 totalMs;
 static __int64 W32sNow(void)
@@ -210,8 +183,7 @@ void ReleaseDirectInput();
 extern "C"
 {
    void drawscreenwin(void);
-   DWORD LastUsedPos=0;
-   DWORD CurMode=-1;
+   extern DWORD LastUsedPos, CurMode;
 }
 
 #ifdef ZSNES_137N
@@ -235,7 +207,7 @@ static bool ExclusiveDisplay()
 extern "C" BYTE vsyncon;
 extern "C" BYTE TripleBufferWin;
 
-DWORD InputEn=0;
+extern DWORD InputEn;
 extern "C" void MouseUnacquire(void);
 #include "video.inc"
 
@@ -689,32 +661,26 @@ extern "C" {
 
 void WinUpdateDevices();
 
-DWORD NeedBuffer=1;
-short Buffer[1800*2];
-int Running=0;
+extern DWORD NeedBuffer;
+extern short Buffer[1800*2];
+extern int Running;
 
-unsigned char Noise[]={ 27,232,234,138,187,246,176,81,25,241,1,127,154,190,195,103,231,165,220,238,
-232,189,57,201,123,75,63,143,145,159,13,236,191,142,56,164,222,80,88,13,
-148,118,162,212,157,146,176,0,241,88,244,238,51,235,149,50,77,212,186,241,
-88,32,23,206,1,24,48,244,248,210,253,77,19,100,83,222,108,68,11,58,
-152,161,223,245,4,105,3,82,15,130,171,242,141,2,172,218,152,97,223,157,
-93,75,83,238,104,238,131,70,22,252,180,82,110,123,106,133,183,209,48,230,
-157,205,27,21,107,63,85,164};
+extern unsigned char Noise[];
 
-   int X, Y;
-   DWORD Temp1;
-	MSG msg;
-   DWORD SurfBufD;
-   int count, x,count2;
-	int i;
-	short *Sound;
-	DWORD CurrentPos;
-	DWORD WritePos;
-   DWORD SoundBufD;
-   DWORD SoundBufD2;
+   extern int X, Y;
+   extern DWORD Temp1;
+   extern MSG msg;
+   extern DWORD SurfBufD;
+   extern int count, x, count2;
+   extern int i;
+   extern short *Sound;
+   extern DWORD CurrentPos;
+   extern DWORD WritePos;
+   extern DWORD SoundBufD;
+   extern DWORD SoundBufD2;
 
-DWORD T60HZEnabled=0;
-DWORD T36HZEnabled=0;
+extern DWORD T60HZEnabled;
+extern DWORD T36HZEnabled;
 
 extern unsigned int pressed;
 extern unsigned char romispal;
@@ -776,12 +742,9 @@ void Stop36HZ(void)
    T36HZEnabled=0;
 }
 
-char WinMessage[256];
+extern char WinMessage[256];
 extern unsigned char cvidmode;
-DWORD FirstVid=1;
-DWORD FirstFull=1;
-DWORD SMode=0;
-DWORD DSMode=0;
+extern DWORD FirstVid, FirstFull, SMode, DSMode;
 extern BYTE GUIWFVID[];
 extern BYTE GUISMODE[];
 extern BYTE GUIDSMODE[];
@@ -795,7 +758,7 @@ void clearwin();
 #else
 #define CLIENT_RELEASE "1.37N"
 #endif
-char WinName[64]="ZSNES " CLIENT_RELEASE;
+extern char WinName[64];
 extern "C" int SeasonalFlags(void);
 extern "C" int UpdateSeasonalTitle(void)
 {
@@ -805,10 +768,10 @@ extern "C" int UpdateSeasonalTitle(void)
    return flags;
 }
 #else
-char WinName[]="ZSNES 1.36N";
+extern char WinName[];
 #endif
 #else
-char WinName[]={"ZSNESW\0"};
+extern char WinName[];
 #endif
 
 void initwinvideo(void)
@@ -1179,9 +1142,9 @@ void initwinvideo(void)
 extern unsigned int vidbuffer;
 extern void SoundProcess();
 extern int DSPBuffer;
-int * DSPBuffer1;
-DWORD ScreenPtr;
-DWORD ScreenPtr2;
+extern int * DSPBuffer1;
+extern DWORD ScreenPtr;
+extern unsigned int ScreenPtr2;
 extern void GUI36hzcall(void);
 extern void Game60hzcall(void);
 extern int packettimeleft[256];
@@ -1428,7 +1391,6 @@ void clearwin()
 #ifdef ZSNES_137N
 extern "C" unsigned char NetReplayCheckVideo;
 extern "C" unsigned char WinVisibleRows;
-unsigned char WinVisibleRows;
 // Keep the original doubled/filtered renderer in its native pixel format.
 static WORD windowPixels[512 * 480];
 extern "C" unsigned char antienab, scanlines, En2xSaI, FilteredGUI;

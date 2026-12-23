@@ -18,6 +18,7 @@ param(
     [string]$Python = "python",
     [string]$CMake = "cmake",
     [string]$VC6Root = 'C:\MSVC600',
+    [string]$DirectXSdk = "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows\v7.1A",
     [string]$OutputDirectory,
     [string]$Runtime = $(if ($env:VC6W32S_RUNTIME) { $env:VC6W32S_RUNTIME } else { "$PSScriptRoot/../../vc6-win32s-runtime" })
 )
@@ -59,6 +60,12 @@ $vc6inc = Join-Path $root 'zsnes-1.37N/vc6'
 $env:INCLUDE = "$here;$rt\src;$vc6inc;$vc\Include"
 $env:LIB = "$vc\Lib"
 $arch = '/G5'
+# DirectX 8 headers and dinput8.lib (the c_dfDI* data formats) from the Windows SDK, as zsnes-1.37N/build.ps1 -VC6
+# uses them. The DLLs are loaded at run time (winlink.cpp, w32sdisp.cpp): nothing is imported from them.
+$dxInclude = Join-Path $obj 'directx'
+New-Item -ItemType Directory -Force -Path $dxInclude | Out-Null
+foreach ($dxName in 'ddraw.h','dsound.h','dinput.h') { Copy-Item -LiteralPath (Join-Path $DirectXSdk "Include/$dxName") -Destination $dxInclude -Force }
+$env:LIB = "$env:LIB;$DirectXSdk\Lib"
 Push-Location $src
 try {
     $defs = @('/D__WIN32__', '/DZSNES_136N', '/DZSNES_137N', '/DZSNES_W32S')
@@ -109,7 +116,14 @@ try {
         $stem = $entry.Substring(0, $entry.Length - 4)
         $target = Join-Path $obj ($entry -replace '[\\/]', '_')
         if ($entry -eq 'win\winlink.obj') {
-            Invoke-Checked cl ($cflags + @("/I$here", "/I$src/win", "/Fo$target", "$here/w32slink.cpp"))
+            # Two front ends and the dispatcher that picks one at start-up (w32sdisp.cpp): the regular
+            # Windows build's winlink.cpp, unchanged, for DirectX, and w32slink.cpp for everything else.
+            Invoke-Checked cl ($cflags + @("/FI$here\w32snames.h", "/I$here", "/I$src/win", "/Fo$target", "$here/w32slink.cpp"))
+            $dxTarget = Join-Path $obj 'win_winlink_dx.obj'
+            Invoke-Checked cl ($cflags + @("/FI$here\dxnames.h", "/I$here", "/I$dxInclude", "/I$src/win", "/Fo$dxTarget", 'win/winlink.cpp'))
+            $dispatch = Join-Path $obj 'w32sdisp.obj'
+            Invoke-Checked cl ($cflags + @("/I$dxInclude", "/Fo$dispatch", "$here/w32sdisp.cpp"))
+            $objects += @($dxTarget, $dispatch)
         } elseif ($entry -eq 'dos\modemrtn.obj') {
             # Modem and null modem through the Win32 communications API (w32snet.c).
             Invoke-Checked $Assembler ($asmDefs + @('-I./','-f','win32','-o',$target,"$here/w32smodm.asm"))
@@ -160,7 +174,7 @@ try {
     $map = Join-Path $out "$name.MAP"
     $rsp = Join-Path $obj 'link.rsp'
     @('/nologo', "/out:$exe", '/machine:i386', '/section:.text,erw', '/subsystem:windows', '/fixed:no', '/opt:nowin98', '/entry:W32sEntry', "/map:$map") + $objects + @($res, $zlibLib, $shims, $w32srt) + $libs +
-        @('wsock32.lib', 'user32.lib', 'gdi32.lib', 'shell32.lib', 'winmm.lib', 'kernel32.lib', 'advapi32.lib') | Set-Content -Encoding Ascii -LiteralPath $rsp
+        @('dinput8.lib', 'wsock32.lib', 'user32.lib', 'gdi32.lib', 'shell32.lib', 'winmm.lib', 'kernel32.lib', 'advapi32.lib') | Set-Content -Encoding Ascii -LiteralPath $rsp
     Invoke-Checked link @("@$rsp")
     # Measured with [Win32s] Trace=1 on Windows: at most 13 KB of stack (game, GUI, netplay with
     # TLS/DTLS handshakes). Commit 128 KB of the 1 MB reserve (Win32s under WinOS/2 does not grow it).

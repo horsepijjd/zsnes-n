@@ -7,7 +7,7 @@
 // (PC_RESERVED entries changed with AnimatePalette, drawn with DIB_PAL_COLORS); on other displays
 // they are the DIB's color table. [Win32s] Video=24 asks for 24-bit true color. Windows NT and 95
 // take the 16-bit frame as it is (BI_BITFIELDS) on displays with more than 256 colors.
-BYTE* SurfBuf;
+extern BYTE* SurfBuf;
 static BYTE *surfMem;
 static DWORD surfMemSize;
 
@@ -42,6 +42,7 @@ static const char *IniFile()
    }
    return iniPath;
 }
+extern "C" const char *W32sIniFile(void) { return IniFile(); }
 
 // ---- WinG (optional; WING32.DLL is loaded only when it is installed) ----
 struct WinGApi {
