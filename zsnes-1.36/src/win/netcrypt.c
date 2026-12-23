@@ -178,7 +178,9 @@ static int crypto_ready(void)
 #if defined(_WIN32) && defined(WOLFSSL_AESNI)
         if (ConfigureWolfAes() != 0) return 0;
 #endif
+        NC_TRACE(("crypto: wolfSSL_Init"));
         initialized = wolfSSL_Init() == WOLFSSL_SUCCESS;
+        NC_TRACE(("crypto: wolfSSL_Init returned, %d", initialized));
     }
     return initialized;
 }
@@ -564,12 +566,17 @@ int NetCryptoStart(SOCKET socket, int udp, int server, const char *hostname, SOC
         return 0;
     }
 #endif
-    if (!crypto_ready() || NetBlocking(socket, 0)) goto fail;
+    NC_TRACE(("crypto: setup starts"));
+    if (!crypto_ready()) goto fail;
+    NC_TRACE(("crypto: wolfSSL ready"));
+    if (NetBlocking(socket, 0)) goto fail;
+    NC_TRACE(("crypto: socket non-blocking"));
     active.socket = socket;
     method = udp ? (server ? wolfDTLSv1_3_server_method() : wolfDTLSv1_3_client_method()) :
                    (server ? wolfTLSv1_3_server_method() : wolfTLSv1_3_client_method());
     active.context = wolfSSL_CTX_new(method);
     if (!active.context || !set_algorithms(active.context)) goto fail;
+    NC_TRACE(("crypto: context ready"));
     wolfSSL_SetIORecv(active.context, socket_read);
     wolfSSL_SetIOSend(active.context, socket_write);
     wolfSSL_CTX_set_verify(active.context, !server && verify ? WOLFSSL_VERIFY_PEER : WOLFSSL_VERIFY_NONE, NULL);
@@ -582,8 +589,10 @@ int NetCryptoStart(SOCKET socket, int udp, int server, const char *hostname, SOC
         failure = "CA STORE ERROR";
         goto fail;
     }
+    NC_TRACE(("crypto: roots and identity ready"));
     active.session = wolfSSL_new(active.context);
     if (!active.session) goto fail;
+    NC_TRACE(("crypto: session ready"));
     wolfSSL_SetIOReadCtx(active.session, &active.socket);
     wolfSSL_SetIOWriteCtx(active.session, &active.socket);
     if (udp) {
@@ -620,7 +629,10 @@ int NetCryptoStart(SOCKET socket, int udp, int server, const char *hostname, SOC
         NetMillis call = NetTicks();
 #endif
         result = server ? wolfSSL_accept(active.session) : wolfSSL_connect(active.session);
-        NC_TRACE(("crypto: handshake step %d after %lu ms took %lu ms", result, (unsigned long)(call - started), (unsigned long)(NetTicks() - call)));
+#ifdef ZSNES_W32S
+        if ((NetMillis)(NetTicks() - call) >= 50)
+            NC_TRACE(("crypto: handshake step %d after %lu ms took %lu ms", result, (unsigned long)(call - started), (unsigned long)(NetTicks() - call)));
+#endif
         if (result == WOLFSSL_SUCCESS) {
             const char *cipher = wolfSSL_get_cipher_name(active.session);
             int group = wolfSSL_get_negotiated_group(active.session);
@@ -672,6 +684,7 @@ int NetCryptoStart(SOCKET socket, int udp, int server, const char *hostname, SOC
     } while ((NetMillis)(NetTicks() - started) < 8000);
     NC_TRACE(("crypto: handshake failed after %lu ms, error %d", (unsigned long)(NetTicks() - started), error));
 fail:
+    NC_TRACE(("crypto: %s", failure));
     NetCryptoClose(socket);
     status = failure;
     return 0;

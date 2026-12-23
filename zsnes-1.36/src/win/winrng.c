@@ -17,7 +17,14 @@ static HMODULE system_library(const char *name)
         return NULL;
     path[length++] = '\\';
     strcpy(path + length, name);
-    return LoadLibraryA(path);
+    {
+        /* Win32s shows a modal "Cannot find" box for a missing DLL unless asked not to, and the
+           box stops the program (bcrypt.dll and advapi32.dll do not exist there). */
+        UINT mode = SetErrorMode(SEM_NOOPENFILEERRORBOX | SEM_FAILCRITICALERRORS);
+        HMODULE dll = LoadLibraryA(path);
+        SetErrorMode(mode);
+        return dll;
+    }
 }
 
 static int system_seed(unsigned char *out, unsigned int size)
@@ -203,7 +210,10 @@ static int timing_seed_once(unsigned char *out, unsigned int size)
 int WinNetRandomSeed(unsigned char *out, unsigned int size)
 {
 #ifdef ZSNES_W32S
-    return seed_from(out, size, system_seed, hardware_seed, timing_seed_once);
+    DWORD start = GetTickCount();
+    int result = seed_from(out, size, system_seed, hardware_seed, timing_seed_once);
+    if (GetTickCount() - start >= 200) W32sTrace("rng: %u-byte seed took %lu ms", size, GetTickCount() - start);
+    return result;
 #else
     return seed_from(out, size, system_seed, hardware_seed, timing_seed);
 #endif

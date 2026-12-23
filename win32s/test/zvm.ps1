@@ -109,3 +109,23 @@ function Q-Start([string[]]$qargs) {
     if ($p.HasExited) { Get-Content "$env:TEMP\qemu-err-$($env:QMP_PORT).txt"; throw 'qemu exited' }
 }
 function Q-Quit { try { Qmp 'quit' | Out-Null } catch {} }
+
+# Waits until the guest shows a graphics screen of at least 640x480 (Windows is past its text-mode and
+# 320x400 logo stages), then $Settle more seconds for the shell and the network to come up. A fixed
+# sleep was too short for Windows 95 when the host is busy. Returns the seconds waited.
+function Wait-ZDesktop([string]$os, [int]$Max = 600, [int]$Settle = 30) {
+    Use-ZVm $os
+    Add-Type -AssemblyName System.Drawing
+    $shot = Join-Path $env:TEMP "zvm-wait-$os.png"
+    $sw = [Diagnostics.Stopwatch]::StartNew(); $seen = 0
+    while ($sw.Elapsed.TotalSeconds -lt $Max) {
+        Start-Sleep 5
+        try {
+            Q-Shot $shot
+            $img = [Drawing.Image]::FromFile($shot); $w = $img.Width; $h = $img.Height; $img.Dispose()
+            # Three graphics screens in a row, 10 s apart: WfW shows one early and returns to text mode.
+            if ($w -ge 640 -and $h -ge 480) { if (++$seen -ge 3) { Start-Sleep $Settle; return [int]$sw.Elapsed.TotalSeconds }; Start-Sleep 5 } else { $seen = 0 }
+        } catch {}
+    }
+    throw "$os did not reach a 640x480 desktop in $Max s"
+}

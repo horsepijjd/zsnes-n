@@ -39,11 +39,17 @@ $poll = { param($pad, $saveDir) $g = $global:ZL; if ($g.Dir) { Copy-Item (Join-P
 $a = @{ ServerExe = "$root/../zlinker-rs/target/release/zlinker-private.exe"; ClientExe = $exe; Players = 2; Transport = $Transport; Port = $Port
         GuestPads = @(1); GuestStart = $start; GuestPoll = $poll; GuestTimeout = 60 }
 if ($SecureNetplay) { $a.SecureNetplay = $SecureNetplay; $a.NetplayCertificate = $Certificate; $a.NetplayPrivateKey = $Key; $a.NetplayCA = $CA }
+$started = Get-Date
 try {
     & "$root/zsnes-1.36N/test-three-player.ps1" @a
 } finally {
     $g = $global:ZL
     if ($g.Proc -and !$g.Proc.HasExited) { $g.Proc.Kill(); $g.Proc.WaitForExit() }
+    # test-three-player.ps1 did not always stop its server and host client here; stop what this run
+    # started (children of this PowerShell process).
+    Get-CimInstance Win32_Process -Filter "Name like 'zlinker%' or Name like 'zsnes%'" |
+        Where-Object { $_.ParentProcessId -eq $PID -and $_.CreationDate -ge $started } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
     Get-Content (Join-Path $Out '*.LOG') -ErrorAction SilentlyContinue | Where-Object { $_ -match 'stack:|crypto|environment' } | Select-Object -Last 6
 }

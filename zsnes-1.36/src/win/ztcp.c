@@ -103,6 +103,9 @@ extern SOCKET PublicConnectSocket(const char *, unsigned, int);
 extern unsigned char PublicReason[];
 static int connected_udp, host_shared_port, direct_accepted;
 extern SOCKET DirectTake(void);
+#ifdef ZSNES_W32S
+extern void W32sTrace(const char *, ...);
+#endif
 #ifdef ZSNES_139N
 #include "netcrypt.h"
 extern SOCKET DirectTakeListener(void);
@@ -832,6 +835,19 @@ int PacketReceive()
    NetAddrLen address_size=sizeof(userveraddress);
 
    dataleft=GetLeftUDP();
+#ifdef ZSNES_W32S
+   {
+      /* UDP state every 2 s in the Win32s port's trace file. */
+      static DWORD last; static unsigned long calls, ready;
+      DWORD now=GetTickCount();
+      ++calls; if (dataleft>0) ++ready;
+      if (now-last>=2000) {
+         W32sTrace("udp: %lu polls, %lu readable, last %d, RecvPtr %d/%d SendPtr %d/%d CounterA %d mode2 %d",
+                   calls,ready,dataleft,RecvPtr,RecvPtr2,SendPtr,SendPtr2,(int)CounterA,(int)UDPMode2);
+         last=now;
+      }
+   }
+#endif
    if (dataleft<=0) return(dataleft);
 #ifdef ZSNES_138N
    if (connected_udp) {

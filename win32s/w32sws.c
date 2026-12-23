@@ -38,3 +38,9 @@ unsigned long _beginthreadex(void *security, unsigned stack, unsigned (__stdcall
     (void)security; (void)stack; (void)start; (void)arg; (void)flags; (void)id;
     return 0;
 }
+
+/* wolfSSL's compiler barrier (win32s/wolf-barrier.h): an opaque call, so VC6 keeps the stores around it. */
+void __cdecl W32sWolfBarrier(const void *memory)
+{
+    (void)memory;
+}

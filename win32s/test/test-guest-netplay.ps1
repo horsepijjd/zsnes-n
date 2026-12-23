@@ -25,11 +25,12 @@ if (!$GuestClient) { $GuestClient = "$root/build/win32s/$Release/ZSNES${short}W.
 $exeName = Split-Path -Leaf $GuestClient
 $iniName = [IO.Path]::ChangeExtension($exeName, '.INI')
 $boot = @{ nt31 = 80; w95 = 165; wfw = 60; os2 = 150 }[$Os]
+$settle = @{ nt31 = 20; w95 = 40; wfw = 15; os2 = 30 }[$Os]
 $shots = Join-Path $script:ZT $Os
 $tag = "np-$Release-$Transport$(if ($SecureNetplay) { "-$SecureNetplay" })"
 New-Item -ItemType Directory -Force $shots | Out-Null
 # The hooks run inside test-three-player.ps1, so they take their settings from global variables.
-$global:ZG = @{ Os = $Os; Exe = $exeName; Ini = $iniName; Client = (Resolve-Path $GuestClient).Path; Boot = $boot; Shots = $shots; Tag = $tag; Here = $PSScriptRoot; Polls = 0; Secure = $SecureNetplay; CA = $CA; Classic = [bool]$Classic }
+$global:ZG = @{ Os = $Os; Exe = $exeName; Ini = $iniName; Client = (Resolve-Path $GuestClient).Path; Boot = $boot; Shots = $shots; Tag = $tag; Here = $PSScriptRoot; Settle = $settle; Polls = 0; Secure = $SecureNetplay; CA = $CA; Classic = [bool]$Classic }
 
 $start = {
     param($pad, $protocol, $environment, $dir, $saveDir)
@@ -61,7 +62,12 @@ $start = {
     Write-Host "guest settings: $($ini -join '; ')"
     Stop-ZVm $Os
     Start-ZVm $Os -Fresh -Source $src
-    Start-Sleep $boot
+    # A guest boot sometimes stops at a text-mode cursor when the host is busy; boot it once more.
+    try { $waited = Wait-ZDesktop $Os -Max ($boot * 3) -Settle $g.Settle }
+    catch { Write-Host "guest: $_, booting again"; Stop-ZVm $Os; Start-ZVm $Os -Fresh -Source $src; $waited = Wait-ZDesktop $Os -Max ($boot * 3) -Settle $g.Settle }
+    # The fixed boot time stays the minimum: WfW shows a 640x480 logo long before its desktop.
+    if ($waited -lt $boot) { Start-Sleep ($boot - $waited); $waited = $boot }
+    Write-Host "guest: desktop after $waited s"
     Q-Shot (Join-Path $shots "$tag-0-desktop.png")
     Invoke-ZRun $Os "d:\np\$exeName /${protocol}CCN2 P$($pad+1) d:\np 10.0.2.2"
     Write-Host "guest: started $exeName as P$($pad+1) over $protocol"
@@ -78,7 +84,7 @@ $poll = {
     if (Test-Path -LiteralPath $got) { Move-Item -LiteralPath $got -Destination (Join-Path $saveDir 'sync.zst') -Force }
 }
 $args3 = @{ ServerExe = $ServerExe; ClientExe = $HostClient; Players = 2; Transport = $Transport; Port = $Port
-            GuestPads = @(1); GuestStart = $start; GuestPoll = $poll; GuestTimeout = $boot + 150; DisableRollback = $DisableRollback }
+            GuestPads = @(1); GuestStart = $start; GuestPoll = $poll; GuestTimeout = $boot * 6 + 250; DisableRollback = $DisableRollback }
 if ($SecureNetplay) { $args3.SecureNetplay = $SecureNetplay; $args3.NetplayCertificate = $Certificate; $args3.NetplayPrivateKey = $Key; $args3.NetplayCA = $CA }
 try {
     & "$root/zsnes-1.36N/test-three-player.ps1" @args3

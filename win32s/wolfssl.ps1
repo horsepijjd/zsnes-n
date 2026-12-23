@@ -3,6 +3,7 @@
 # Dot-sourced by build.ps1, which provides Invoke-Checked and $CMake.
 function Build-Win32sWolfSSL([string]$Source, [string]$Build, [string]$Deps) {
     $settings = $Deps.Replace('\','/') + '/vc6-wolfssl.h'
+    $barrier = "$PSScriptRoot/wolf-barrier.h".Replace('\','/')
     Invoke-Checked $CMake @('-C',"$Deps/build-wolfssl.cmake",'-S',$Source,'-B',$Build,'-G','NMake Makefiles',
         '-DCMAKE_SYSTEM_NAME=Windows','-DCMAKE_SYSTEM_PROCESSOR=x86','-DCMAKE_BUILD_TYPE=Release',
         # The VC6 optimizer miscompiles ML-KEM, so build without optimization. The policy keeps CMake from
@@ -10,7 +11,7 @@ function Build-Win32sWolfSSL([string]$Source, [string]$Build, [string]$Deps) {
         '-DCMAKE_C_FLAGS_RELEASE=/Od /ML /DNDEBUG',
         "-DCMAKE_PROJECT_INCLUDE=$Deps/wolf-i386.cmake",
         '-DCMAKE_POLICY_DEFAULT_CMP0091=OLD',
-        '-DWOLFSSL_SYS_CA_CERTS=no',"-DCMAKE_C_FLAGS=/G5 /FI$settings /DSendData=wolfSSL_InternalSendData /DCUSTOM_RAND_GENERATE_SEED=WinNetRandomSeed") | Out-Null
+        '-DWOLFSSL_SYS_CA_CERTS=no',"-DCMAKE_C_FLAGS=/G5 /FI$settings /FI$barrier /DSendData=wolfSSL_InternalSendData /DCUSTOM_RAND_GENERATE_SEED=WinNetRandomSeed") | Out-Null
     function Convert-LongLong([string]$text) {
         $text = $text -replace '\bunsigned long long\b','unsigned __int64' -replace '\blong long\b','__int64'
         $text -replace '\b(0[xX][0-9a-fA-F]+|\d+)[uU][lL][lL]\b','$1ui64' -replace '\b(0[xX][0-9a-fA-F]+|\d+)[lL][lL]\b','$1i64'
