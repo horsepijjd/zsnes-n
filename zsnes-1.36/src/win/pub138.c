@@ -114,8 +114,23 @@ SOCKET PublicConnectSocket(const char *host, unsigned port, int udp) {
     else
         sprintf(endpoint, "%.287s", host);
 #ifndef NET_POSIX
-    if (!resolve || !release)
-        return INVALID_SOCKET;
+    if (!resolve || !release) {
+        /* Winsock 1.1 (Windows NT 3.1, Win32s, Windows 95 without Winsock 2): IPv4 only. */
+        struct sockaddr_in v4;
+        memset(&v4, 0, sizeof(v4));
+        v4.sin_family = AF_INET;
+        v4.sin_port = htons((unsigned short)port);
+        v4.sin_addr.s_addr = inet_addr(host);
+        if (v4.sin_addr.s_addr == INADDR_NONE) {
+            struct hostent *h = gethostbyname(host);
+            if (!h || h->h_addrtype != AF_INET) return INVALID_SOCKET;
+            memcpy(&v4.sin_addr, h->h_addr_list[0], 4);
+        }
+        sock = socket(AF_INET, udp ? SOCK_DGRAM : SOCK_STREAM, 0);
+        if (sock == INVALID_SOCKET) return INVALID_SOCKET;
+        if (connect(sock, (struct sockaddr *)&v4, sizeof(v4))) { closesocket(sock); return INVALID_SOCKET; }
+        return sock;
+    }
 #endif
     if (len > 2 && len < sizeof(unbracketed) && host[0] == '[' && host[len - 1] == ']') {
         memcpy(unbracketed, host + 1, len - 2);

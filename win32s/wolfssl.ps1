@@ -38,4 +38,31 @@ function Build-Win32sWolfSSL([string]$Source, [string]$Build, [string]$Deps) {
     $text = $text -replace '(?m)^C_FLAGS = -Wall ','C_FLAGS = ' -replace '(?m) -MD\s*$',' ' -replace '(?m)^C_INCLUDES = ',"C_INCLUDES = -I$override "
     [IO.File]::WriteAllText($flags, $text)
     Invoke-Checked $CMake @('--build',$Build,'--target','wolfssl')
+
+    # The library is built without optimization because VC6 miscompiles ML-KEM (and its /O2 SHA-512
+    # is pathologically slow). That makes a TLS handshake on a 1990s-speed machine take longer than
+    # ZLinker's 10 s limit, so the public-key math, hashes and ciphers used by the handshake and the
+    # records are compiled again with /O2 and the library is rebuilt from the objects. kdf.c (the TLS 1.3
+    # key schedule) stays /Od: at /O2, VC6 breaks it and encrypted netplay times out (found by bisection
+    # with win32s/test/test-local-pad.ps1 -SecureNetplay All).
+    $fast = 'wolfcrypt/src/sp_int.c', 'wolfcrypt/src/ecc.c', 'wolfcrypt/src/curve25519.c', 'wolfcrypt/src/fe_operations.c',
+            'wolfcrypt/src/sha256.c', 'wolfcrypt/src/sha.c', 'wolfcrypt/src/hmac.c', 'wolfcrypt/src/hash.c',
+            'wolfcrypt/src/chacha.c', 'wolfcrypt/src/poly1305.c', 'wolfcrypt/src/chacha20_poly1305.c', 'wolfcrypt/src/random.c',
+            'wolfcrypt/src/wolfmath.c', 'wolfcrypt/src/integer.c'
+    $flagsText = [IO.File]::ReadAllText($flags)
+    $defines = ([regex]::Match($flagsText, '(?m)^C_DEFINES = (.*)$')).Groups[1].Value.Trim()
+    $includes = ([regex]::Match($flagsText, '(?m)^C_INCLUDES = (.*)$')).Groups[1].Value.Trim()
+    $cflags = ([regex]::Match($flagsText, '(?m)^C_FLAGS = (.*)$')).Groups[1].Value.Trim() -replace '/Od', '/O2'
+    $objDir = Join-Path $Build 'CMakeFiles/wolfssl.dir'
+    foreach ($s in $fast) {
+        $o = Join-Path $objDir (($s -replace '/', '\') + '.obj')
+        if (!(Test-Path -LiteralPath $o)) { throw "wolfSSL object $o is missing" }
+        $rsp = Join-Path $Build 'fast.rsp'
+        Set-Content -Encoding Ascii -LiteralPath $rsp "/nologo /c $cflags $defines $includes /Fo`"$o`" `"$root\$($s -replace '/', '\')`""
+        Invoke-Checked cl @("@$rsp")
+    }
+    $objs = Get-ChildItem -LiteralPath $objDir -Recurse -Filter *.obj | ForEach-Object { '"' + $_.FullName + '"' }
+    $rsp = Join-Path $Build 'lib.rsp'
+    Set-Content -Encoding Ascii -LiteralPath $rsp (@('/nologo', ('/out:"' + (Join-Path $Build 'wolfssl.lib') + '"')) + $objs)
+    Invoke-Checked lib @("@$rsp")
 }

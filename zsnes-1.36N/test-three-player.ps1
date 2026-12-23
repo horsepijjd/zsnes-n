@@ -634,6 +634,7 @@ try {
     $resolved=(Resolve-Path -LiteralPath $root.FullName).Path
     if ((Split-Path $resolved -Parent) -eq (Resolve-Path $env:TEMP).Path -and
         (Split-Path $resolved -Leaf) -match '^zlinker-input-[0-9a-f-]{36}$') {
-        Remove-Item -LiteralPath $resolved -Recurse -Force
+        # A client that is still closing must not hide the test's own error.
+        Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

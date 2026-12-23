@@ -4,13 +4,16 @@
 # records both pads on every vblank, scripts both controllers and checks both clients' save states.
 #   .\win32s\test\test-guest-netplay.ps1 -Os nt31 -Release 138 -Transport UDP
 # The guest reaches the host loopback at 10.0.2.2. Screenshots go to <work>\<os>\np-<release>-<transport>-*.png.
-param([ValidateSet('nt31','w95','wfw')][string]$Os = 'nt31',
+param([ValidateSet('nt31','w95','wfw','os2')][string]$Os = 'nt31',
       [ValidateSet('137','138','139')][string]$Release = '138',
       [ValidateSet('TCP','UDP')][string]$Transport = 'TCP',
       [int]$Port = 17861,
       [string]$HostClient, [string]$GuestClient,
       [string]$ServerExe = "$PSScriptRoot/../../../zlinker-rs/target/release/zlinker-private.exe",
-      [switch]$DisableRollback, [string[]]$Extra = @())
+      [switch]$DisableRollback, [string[]]$Extra = @(),
+      # Encrypted netplay (1.39N): All or Data, with the server certificate checked against -CA.
+      [ValidateSet('','All','Data')][string]$SecureNetplay = '', [string]$Certificate = 'C:\Users\john\work\zsnes-test\certs\cert.pem',
+      [string]$Key = 'C:\Users\john\work\zsnes-test\certs\key.pem', [string]$CA = 'C:\Users\john\work\zsnes-test\certs\ca.pem')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/zvm.ps1"
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -19,12 +22,12 @@ if (!$HostClient) { $HostClient = "$root/zsnes-1.${short}N/zsnes${Release}n-vc6.
 if (!$GuestClient) { $GuestClient = "$root/build/win32s/$Release/ZSNES${short}W.EXE" }
 $exeName = Split-Path -Leaf $GuestClient
 $iniName = [IO.Path]::ChangeExtension($exeName, '.INI')
-$boot = @{ nt31 = 80; w95 = 165; wfw = 60 }[$Os]
+$boot = @{ nt31 = 80; w95 = 165; wfw = 60; os2 = 150 }[$Os]
 $shots = Join-Path $script:ZT $Os
-$tag = "np-$Release-$Transport"
+$tag = "np-$Release-$Transport$(if ($SecureNetplay) { "-$SecureNetplay" })"
 New-Item -ItemType Directory -Force $shots | Out-Null
 # The hooks run inside test-three-player.ps1, so they take their settings from global variables.
-$global:ZG = @{ Os = $Os; Exe = $exeName; Ini = $iniName; Client = (Resolve-Path $GuestClient).Path; Boot = $boot; Shots = $shots; Tag = $tag; Here = $PSScriptRoot; Polls = 0 }
+$global:ZG = @{ Os = $Os; Exe = $exeName; Ini = $iniName; Client = (Resolve-Path $GuestClient).Path; Boot = $boot; Shots = $shots; Tag = $tag; Here = $PSScriptRoot; Polls = 0; Secure = $SecureNetplay; CA = $CA }
 
 $start = {
     param($pad, $protocol, $environment, $dir, $saveDir)
@@ -38,7 +41,12 @@ $start = {
     Copy-Item -LiteralPath (Join-Path $dir 'sync.sfc') -Destination (Join-Path $np 'SYNC.SFC')
     Copy-Item -LiteralPath (Join-Path $dir 'input.bin') -Destination (Join-Path $np 'INPUT.BIN')
     Copy-Item -LiteralPath (Join-Path $saveDir 'sync.srm') -Destination (Join-Path $np 'SAVES\SYNC.SRM')
-    if (Test-Path -LiteralPath (Join-Path $dir 'ZNET.CFG')) { Copy-Item -LiteralPath (Join-Path $dir 'ZNET.CFG') -Destination $np }
+    if ($g.Secure) {
+        # As test-three-player.ps1 sets up its own clients: forced mode, certificate check, the CA bundle.
+        $mode = if ($g.Secure -eq 'All') { 1 } else { 2 }
+        Set-Content -Encoding Ascii (Join-Path $np 'ZNET.CFG') ("ZNET1 $mode 1 0 1" + (' 0' * 9) + ' 0 0 1')
+        Copy-Item $g.CA (Join-Path $np 'CACERT.PEM')
+    }
     if (Test-Path -LiteralPath (Join-Path $dir 'CACERT.PEM')) { Copy-Item -LiteralPath (Join-Path $dir 'CACERT.PEM') -Destination $np }
     Set-Content -Encoding Ascii (Join-Path $np 'ZSNESW.CFG') 'SaveDirectory = D:\NP\SAVES'
     $environment['ZSNES_NETPLAY_TEST_INPUT'] = 'D:\NP\INPUT.BIN'
@@ -65,6 +73,7 @@ $poll = {
 }
 $args3 = @{ ServerExe = $ServerExe; ClientExe = $HostClient; Players = 2; Transport = $Transport; Port = $Port
             GuestPads = @(1); GuestStart = $start; GuestPoll = $poll; GuestTimeout = $boot + 150; DisableRollback = $DisableRollback }
+if ($SecureNetplay) { $args3.SecureNetplay = $SecureNetplay; $args3.NetplayCertificate = $Certificate; $args3.NetplayPrivateKey = $Key; $args3.NetplayCA = $CA }
 try {
     & "$root/zsnes-1.36N/test-three-player.ps1" @args3
     Q-Shot (Join-Path $shots "$tag-2-done.png")

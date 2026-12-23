@@ -7,8 +7,8 @@
 # Work folder: disk copies, transfer images and outputs (ZSNES_TEST_DIR or C:\Users\john\work\zsnes-test).
 $script:ZT = if ($env:ZSNES_TEST_DIR) { $env:ZSNES_TEST_DIR } else { 'C:\Users\john\work\zsnes-test' }
 $script:ZPython = if ($env:ZSNES_TEST_PYTHON) { $env:ZSNES_TEST_PYTHON } else { 'python' }
-$script:ZPort = @{ nt31 = 4481; w95 = 4482; wfw = 4483 }
-$script:ZBase = @{ nt31 = 'C:\Users\john\work\vm\nt31\base.img'; w95 = 'C:\Users\john\work\vm\win95\base.img'; wfw = 'C:\Users\john\work\vm\wfw311\base.img' }
+$script:ZPort = @{ nt31 = 4481; w95 = 4482; wfw = 4483; os2 = 4492 }
+$script:ZBase = @{ nt31 = 'C:\Users\john\work\vm\nt31\base.img'; w95 = 'C:\Users\john\work\vm\win95\base.img'; wfw = 'C:\Users\john\work\vm\wfw311\base.img'; os2 = 'C:\Users\john\work\vm\os2\disk.img' }
 . C:\Users\john\work\vm\qm.ps1
 
 function Use-ZVm([string]$os) { $env:QMP_PORT = [string]$script:ZPort[$os]; $script:QPort = $script:ZPort[$os] }
@@ -16,6 +16,11 @@ function Use-ZVm([string]$os) { $env:QMP_PORT = [string]$script:ZPort[$os]; $scr
 function New-ZXfer([string]$os, [string]$Source = "$script:ZT\xfer") {
     New-Item -ItemType Directory -Force "$script:ZT\$os" | Out-Null
     # A raw FAT16 disk built from the folder: the guest can write to it, and Read-ZXfer reads it back.
+    if ($os -eq 'os2') {
+        # OS/2 assigns the drive letter D: only with the LVM DLAT sector the VM's mkxfer.ps1 writes.
+        & C:\Users\john\work\vm\os2\mkxfer.ps1 -Folder $Source -Out "$script:ZT\$os\xfer.img" | Out-Null
+        return
+    }
     & C:\Users\john\tools\qemu\qemu-img.exe convert -f vvfat "fat:16:$Source" -O raw "$script:ZT\$os\xfer.img"
     if ($LASTEXITCODE) { throw 'qemu-img failed' }
 }
@@ -40,6 +45,10 @@ function Start-ZVm([string]$os, [string]$Wav = '', [switch]$Fresh, [switch]$Disp
             '-drive', "file=$xfer,format=raw,if=none,id=xf", '-device', 'ide-hd,drive=xf,bus=ide.1,unit=0',
             '-netdev', 'user,id=n0', '-device', 'ne2k_isa,netdev=n0,iobase=0x300,irq=10',
             '-audiodev', $audio, '-device', 'sb16,audiodev=snd0', '-vga', 'std', '-boot', 'c', '-display', $disp) }
+        'os2' { $a = @('-name', 'zsnes-os2', '-L', 'C:\Users\john\tools\qemu\share', '-cpu', 'pentium', '-m', '128',
+            '-drive', "file=$disk,format=raw,if=ide,index=0", '-drive', "file=$xfer,format=raw,if=ide,index=1",
+            '-boot', 'c', '-vga', 'std', '-rtc', 'base=localtime', '-nic', 'none', '-netdev', 'user,id=n0', '-device', 'pcnet,netdev=n0',
+            '-audiodev', $audio, '-device', 'sb16,audiodev=snd0', '-display', $disp) }
         'wfw' { $a = @('-name', 'zsnes-wfw', '-cpu', '486', '-m', '32',
             '-drive', "file=$disk,format=raw,if=none,id=hd0", '-device', 'ide-hd,drive=hd0,cyls=812,heads=16,secs=63,bios-chs-trans=none',
             '-boot', 'c', '-vga', 'std', '-netdev', 'user,id=n0', '-device', 'ne2k_isa,netdev=n0,iobase=0x300,irq=10',
@@ -60,6 +69,19 @@ function Read-ZXfer([string]$os, [string]$Pattern = '*.LOG', [string]$Dir = 'ZW'
 function Invoke-ZRun([string]$os, [string]$command) {
     Use-ZVm $os
     if ($os -eq 'w95') { Q-Type '{ctrl-esc}'; Start-Sleep 2; Q-Type 'r'; Start-Sleep 3; Q-Type "$command{ret}" }
+    elseif ($os -eq 'os2') {
+        # The boot leaves an OS/2 window with the focus; a Windows program typed there starts in a WinOS/2
+        # session. The first keys after the boot can be lost, so clear the line first.
+        Q-Type 'cls{ret}' 150; Start-Sleep 3
+        Q-Type "$command{ret}" 150
+        # If the WinOS/2 session restored at boot holds the sound device, OS/2 asks in a text-mode box
+        # (720x400 screen): Ignore, so the program starts without sound.
+        Start-Sleep 20
+        $shot = Join-Path $env:TEMP 'zvm-os2.png'; Q-Shot $shot
+        Add-Type -AssemblyName System.Drawing
+        $img = [Drawing.Image]::FromFile($shot); $w = $img.Width; $img.Dispose()
+        if ($w -eq 720) { Q-Type '{down}{ret}'; Start-Sleep 10 }
+    }
     else { Q-Type '{alt-f}'; Start-Sleep 1; Q-Type 'r'; Start-Sleep 2; Q-Type "$command{ret}" }
 }
 
@@ -80,7 +102,9 @@ function Qmp([string]$cmd) {
     $resp
 }
 function Q-Start([string[]]$qargs) {
-    $p = Start-Process 'C:\Users\john\tools\qemu\qemu-system-i386.exe' -ArgumentList ($qargs + @('-qmp', "tcp:127.0.0.1:$($env:QMP_PORT),server,nowait")) -WindowStyle Hidden -RedirectStandardError "$env:TEMP\qemu-err-$($env:QMP_PORT).txt" -PassThru
+    # OS/2 Warp 4.52 needs the VM's patched QEMU (stock 11.2 hangs at boot), with the stock DLLs on PATH.
+    $q = if ($qargs -contains 'zsnes-os2') { $env:PATH = "C:\Users\john\tools\qemu;$env:PATH"; 'C:\Users\john\work\vm\os2\qemu\qemu-system-i386-os2.exe' } else { 'C:\Users\john\tools\qemu\qemu-system-i386.exe' }
+    $p = Start-Process $q -ArgumentList ($qargs + @('-qmp', "tcp:127.0.0.1:$($env:QMP_PORT),server,nowait")) -WindowStyle Hidden -RedirectStandardError "$env:TEMP\qemu-err-$($env:QMP_PORT).txt" -PassThru
     Start-Sleep 2
     if ($p.HasExited) { Get-Content "$env:TEMP\qemu-err-$($env:QMP_PORT).txt"; throw 'qemu exited' }
 }
