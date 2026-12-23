@@ -3,7 +3,7 @@
   "version": "1.39N2",
   "target_versions": {
     "windows-x86": "1.39N2",
-    "windows-x86-vc6": "1.39N2",
+    "windows-x86-modern": "1.39N2",
     "dos-x86": "1.39N2",
     "linux-i386": "1.39N2"
   },
@@ -21,6 +21,18 @@
   },
   "targets": {
     "windows-x86": {
+      "zsnes-1.37N/zsnes137n.exe": "build/win32s/137/ZSNES37W.EXE",
+      "zsnes-1.38N/zsnes138n.exe": "build/win32s/138/ZSNES38W.EXE",
+      "zsnes-1.39N/zsnes139n.exe": "build/win32s/139/ZSNES39W.EXE",
+      "WIN32S/ZSNES37W.EXE": "build/win32s/137/ZSNES37W.EXE",
+      "WIN32S/ZSNES38W.EXE": "build/win32s/138/ZSNES38W.EXE",
+      "WIN32S/ZSNES39W.EXE": "build/win32s/139/ZSNES39W.EXE",
+      "zsnes-1.38N/register-links.ps1": "zsnes-1.38N/register-links.ps1",
+      "zsnes-1.39N/README.md": "zsnes-1.39N/README.md",
+      "docs/win32s.md": "docs/win32s/README.md",
+      "WOLFSSL-LICENSE.txt": "third_party/wolfssl/COPYING"
+    },
+    "windows-x86-modern": {
       "zsnes-1.37N/zsnes137n.exe": "build/windows/modern/zsnes137n.exe",
       "zsnes-1.38N/zsnes138n.exe": "build/windows/modern/zsnes138n.exe",
       "zsnes-1.38N/register-links.ps1": "zsnes-1.38N/register-links.ps1",
@@ -28,14 +40,6 @@
       "zsnes-1.39N/README.md": "zsnes-1.39N/README.md",
       "WOLFSSL-LICENSE.txt": "third_party/wolfssl/COPYING",
       "CURL-LICENSE.txt": "third_party/curl/COPYING"
-    },
-    "windows-x86-vc6": {
-      "zsnes-1.37N/zsnes137n.exe": "build/windows/vc6/zsnes137n.exe",
-      "zsnes-1.38N/zsnes138n.exe": "build/windows/vc6/zsnes138n.exe",
-      "zsnes-1.38N/register-links.ps1": "zsnes-1.38N/register-links.ps1",
-      "zsnes-1.39N/zsnes139n.exe": "build/windows/vc6/zsnes139n.exe",
-      "zsnes-1.39N/README.md": "zsnes-1.39N/README.md",
-      "WOLFSSL-LICENSE.txt": "third_party/wolfssl/COPYING"
     },
     "dos-x86": {
       "dos/zs137dos.exe": "build/dos/zs137dos.exe",

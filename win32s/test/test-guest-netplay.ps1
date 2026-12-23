@@ -25,7 +25,8 @@ if (!$GuestClient) { $GuestClient = "$root/build/win32s/$Release/ZSNES${short}W.
 $exeName = Split-Path -Leaf $GuestClient
 $iniName = [IO.Path]::ChangeExtension($exeName, '.INI')
 $boot = @{ nt31 = 80; w95 = 165; wfw = 60; os2 = 150 }[$Os]
-$settle = @{ nt31 = 20; w95 = 40; wfw = 15; os2 = 30 }[$Os]
+# OS/2 shows its graphical boot logo before CHKDSK (after an unclean stop) and the desktop.
+$settle = @{ nt31 = 20; w95 = 40; wfw = 15; os2 = 150 }[$Os]
 $shots = Join-Path $script:ZT $Os
 $tag = "np-$Release-$Transport$(if ($SecureNetplay) { "-$SecureNetplay" })"
 New-Item -ItemType Directory -Force $shots | Out-Null

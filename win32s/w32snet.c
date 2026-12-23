@@ -49,7 +49,7 @@ void ipx_init(void)
     ipxSocket = socket(AF_IPX, SOCK_DGRAM, NSPROTO_IPX);
     if (ipxSocket == INVALID_SOCKET) {
         int e = WSAGetLastError();
-        wsprintfA(NetIPXError, "NO IPX PROTOCOL (WINSOCK %d)\r\n", e);
+        wsprintfA(NetIPXError, "NO WINSOCK IPX (%d)\r\n", e);
         W32sTrace("ipx: socket(AF_IPX) failed with %d: no IPX protocol for Winsock", e);
         return;
     }

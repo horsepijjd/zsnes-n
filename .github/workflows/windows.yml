@@ -36,12 +36,15 @@ jobs:
           "@ | Set-Content -Encoding ascii $batch
           & cmd.exe /d /c $batch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # The main Windows package (windows-x86) is the Win32s build, which needs Visual C++ 6 and
+      # vc6-win32s-runtime (win32s\build.ps1 -All) and is packaged locally. This runner builds and
+      # packages the MSVC client that keeps curl's CACERT.PEM download (docs/win32s/README.md).
       - name: Package Windows release candidate
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N2'
-        run: python -B package-release.py windows-x86
+        run: python -B package-release.py windows-x86-modern
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/tags/v1.39N2'
         with:
-          name: zsnes-n-windows-x86
+          name: zsnes-n-windows-x86-modern
           path: dist/*
           if-no-files-found: error
