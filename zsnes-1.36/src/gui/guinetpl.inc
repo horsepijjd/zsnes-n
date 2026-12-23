@@ -279,7 +279,7 @@ ProcessModem:
     call .writestr
     mov esi,.localid
     call .writestr
-%ifdef __MSDOS__
+%if %isndef(MULTI_REMOTE) || %isdef(__MSDOS__)
     push es
     mov es,[selc0040]
     mov ax,[es:108]
@@ -304,7 +304,7 @@ ProcessModem:
     mov byte[ModemProcess],255
     mov esi,.noipx
     call .writestr
-%ifndef __MSDOS__
+%if %isdef(MULTI_REMOTE) && %isndef(__MSDOS__)
     ; Why: no IPX protocol for the sockets API, no IPXNET server configured and so on.
     EXTSYM NetIPXError
     cmp byte[NetIPXError],0
