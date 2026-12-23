@@ -185,6 +185,57 @@ def open_window(stack, exe, work, mode, font, evidence, convert, link=None):
     return Window(wait_for(new_window, "SDL emulator window"), font, evidence, convert, writer, ack_reader)
 
 
+def bright(window, x0, y0, x1, y1):
+    """Light-grey or white pixels (menu text) in a GUI rectangle."""
+    pixels = subprocess.run([window.convert, "xwd:-", "-alpha", "off", "-depth", "8", "rgb:-"],
+                            input=window.dump(), stdout=subprocess.PIPE, check=True, timeout=5).stdout
+    count = 0
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            offset = (y*window.height//224*window.width + x*window.width//256)*3
+            if min(pixels[offset:offset+3]) > 150:
+                count += 1
+    return count
+
+def near(window, x, y, text):
+    """Text within two GUI pixels of x, y."""
+    return any(window.matches(x + dx, y + dy, text) for dy in (0, -1, 1, -2, 2) for dx in (0, 1, -1, 2, -2))
+
+
+def check_noptions(args, work, font, convert):
+    """Misc > About > N OPTIONS: Linux lists only Internet netplay until Show IPX Netplay is ticked;
+    IPX then reports that the kernel has no IPX and no IPXNET server is set."""
+    with ExitStack() as stack:
+        window = open_window(stack, args.client, work, 2, font, args.screenshots, convert)
+        window.click(165, 8)
+        window.capture("noptions-default-menu")
+        wait_for(lambda: bright(window, 141, 29, 170, 37) == 0,
+                 "Internet as the only default netplay kind")
+        window.click(165, 8)
+        window.click(208, 8)
+        window.click(206, 82)
+        window.click(175, 39)
+        window.capture("noptions-linux-open")
+        wait_for(lambda: near(window, 51, 96, "SHOW INTERNET NETPLAY") and near(window, 51, 120, "SHOW IPX NETPLAY"),
+                 "N Options check boxes")
+        window.click(41, 121)
+        window.capture("noptions-linux")
+        window.click(165, 8)
+        window.capture("noptions-netmenu")
+        wait_for(lambda: bright(window, 141, 29, 170, 37) > 20, "IPX in the NETPLAY menu")
+        window.click(150, 32)
+        window.capture("noptions-ipx-warning")
+        window.click(100, 83)
+        time.sleep(2)
+        window.capture("noptions-ipx-absent")
+        window.click(208, 8)
+        window.click(206, 62)    # Misc > Save CFG
+        time.sleep(1)
+    config = next(work.rglob("zsnesl.cfg"))
+    if "ShowIPXNetplay = 1" not in config.read_text():
+        raise AssertionError("Show IPX Netplay was not saved in zsnesl.cfg")
+    print("PASS N Options: netplay kinds, NETPLAY menu, saved setting", flush=True)
+
 def check_video(args, work, font, convert):
     presets = ((2, "2x", 512, 448), (args.first_integer_mode, "3x", 768, 672))
     failures = []
@@ -319,14 +370,15 @@ def toggle_old_lobby(window):
 
 
 def check_rom_transfer(window, observer, work):
+    # ROM XFER is in Misc > About > N OPTIONS (the options window opens at 30,30).
     window.click(208, 8)
     window.click(206, 82)
-    left, top = wait_for(lambda: next(((x, y) for x, y in ((50, 20), (80, 70))
-                                      if window.matches(x + 90, y + 65, "ROM XFER")), None),
-                         "ROM XFER controls in About")
-    window.click(left + 161, top + 67)
-    window.capture("about-rom-xfer")
-    window.click(left + 184, top + 4)
+    window.click(175, 39)
+    wait_for(lambda: window.matches(101, 80, "ROM XFER"), "ROM XFER controls in N Options")
+    window.click(175, 82)
+    window.capture("noptions-rom-xfer")
+    window.click(220, 34)    # close N Options
+    window.click(234, 24)    # close About (1.38N position)
     wait_for(lambda: in_room(window), "room controls after enabling ROM XFER")
 
     # Use a generated LoROM and a real public room. Wait for the guest's
@@ -350,7 +402,7 @@ def check_rom_transfer(window, observer, work):
         observer.sendall(b"\x3a" + struct.pack("<H", len(block)) + block)
     receive_until(observer, b"\x0b")
     assert not any(work.rglob(name)), "Received cartridge was written to disk"
-    print("PASS About ROM XFER opt-in, progress dialog and in-memory cartridge receipt", flush=True)
+    print("PASS N Options ROM XFER opt-in, progress dialog and in-memory cartridge receipt", flush=True)
 
 
 def check_netplay(args, work, font, convert):
@@ -490,6 +542,7 @@ def main():
         work = Path(folder)
         if args.server:
             check_netplay(args, work, font, convert)
+        check_noptions(args, work, font, convert)
         check_video(args, work, font, convert)
         if args.client139:
             check_ca_layout(args, work, font, convert)

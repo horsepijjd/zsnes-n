@@ -30,18 +30,25 @@ EXTSYM ipx_deinit             ; to deinit the ipx
 EXTSYM IPXInfoStr,IPXInfoStrR
 EXTSYM modembuffer, modemhead, modemtail
 
-
-
-
-
-
-
-
-
-
-
-
+; The variables live in .data: the Linux build maps .text read-only (DOS and the Win32s
+; build, linked with /section:.text,erw, can write there).
+SECTION .data
 NEWSYM ipxinited, db 0
+NEWSYM PacketPointer, dd 0
+NEWSYM IPXSearchval, db 0
+SECTION .text
+
+
+
+
+
+
+
+
+
+
+
+
 
 NEWSYM initipx
     mov dword[modemhead],0
@@ -65,7 +72,6 @@ NEWSYM deinitipx
 .notinitialized
     ret
 
-NEWSYM PacketPointer, dd 0
 
 NEWSYM PreparePacketIPX
     cmp byte[ipxinited],1
@@ -89,7 +95,6 @@ NEWSYM ipxsendchar    ; prepare packet
     pop esi
     ret
 
-NEWSYM IPXSearchval, db 0
 NEWSYM ipxlookforconnect
     cmp byte[ipxinited],0
 %ifdef DOS_INTERNET

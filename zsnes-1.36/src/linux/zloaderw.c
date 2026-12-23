@@ -20,6 +20,7 @@ Initial Linux Command Line Parsing by EvilTypeGuy (drevil@warpcore.org) April 20
 */
 
 #include "gblhdr.h"
+#include <ctype.h>
 
 #define STUB_FUNCTION fprintf(stderr,"STUB: %s at " __FILE__ ", line %d, thread %d\n",__FUNCTION__,__LINE__,getpid())
 #define DWORD unsigned long
@@ -113,6 +114,51 @@ int main (int argc, char *argv[]) {
 			zstart();
 			return 0;
 		}
+	}
+#endif
+#ifdef ZSNES_137N
+	/* The DOS port's IPX and modem forms (dos/zloader.c), as in the Win32s build:
+	     /I?xy <nickname> <path>           IPX (either side)
+	     /MSxy <nickname> <path>           modem, wait for a call
+	     /MCxy <nickname> <path> <number>  modem, dial <number>
+	     /MDxy <nickname> <path>           null modem, controller 1
+	     /MExy <nickname> <path>           null modem, controller 2
+	   With x = L, <path> names a ROM that this side loads for both players; y = Q quits
+	   after the session. No other arguments follow. */
+	if (argc >= 4 && argv[1][0] == '/' && strlen(argv[1]) >= 5 &&
+	    (toupper((unsigned char)argv[1][1]) == 'I' || toupper((unsigned char)argv[1][1]) == 'M')) {
+		extern char DOSNetRom[29];
+		extern unsigned char DialNumber;
+		const char *form = argv[1], *slash;
+		/* NetFilename and DialNumber are byte arrays declared here as single bytes. Reading the
+		   addresses through a volatile pointer keeps _FORTIFY_SOURCE from taking them for one-byte
+		   objects. */
+		char *volatile netFilename = (char *)&NetFilename, *volatile dialNumber = (char *)&DialNumber;
+		char *out = netFilename;
+		int modem = toupper((unsigned char)form[1]) == 'M', kind = toupper((unsigned char)form[2]);
+		int dial = modem && kind == 'C';
+		if (dial && argc < 5) return 4;
+		NetServer = !modem ? 3 : dial ? 5 : kind == 'D' ? 6 : kind == 'E' ? 7 : 4;
+		NetQuitAfter = toupper((unsigned char)form[4]) == 'Q';
+		strncpy(out, argv[3], 511);
+		out[511] = 0;
+		if (toupper((unsigned char)form[3]) == 'L') {
+			slash = strrchr(out, '/');
+			if (slash) {
+				strncpy(DOSNetRom, slash + 1, sizeof(DOSNetRom) - 1);
+				out[slash - out + 1] = 0;
+			} else {
+				strncpy(DOSNetRom, out, sizeof(DOSNetRom) - 1);
+				out[0] = 0;
+			}
+		}
+		if (dial) {
+			out = dialNumber;
+			strncpy(out, argv[4], 39);
+			out[39] = 0;
+		}
+		zstart();
+		return 0;
 	}
 #endif
 	while((opt = getopt(argc, argv, "01:2:789a:c:d:ef:g:hijk:lmno:p:r:s:tuv:wyz?")) != -1) {

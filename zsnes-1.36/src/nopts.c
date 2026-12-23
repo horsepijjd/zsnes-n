@@ -21,6 +21,8 @@
 
 unsigned char NOptShowInternet = 1, NOptShowModem = REMOTE_DEFAULT, NOptShowIPX = REMOTE_DEFAULT;
 unsigned char NOptNoDirectX, NOptNoSoundDetect;
+/* Linux: the DOSBox IPXNET server for IPX netplay when the kernel has no IPX (linux/lnxnet.c). */
+char NOptIPXNetServer[64];
 char NOptCfgText[1024];
 
 static const struct { const char *key; unsigned char *value; } options[] = {
@@ -38,6 +40,14 @@ static const struct { const char *key; unsigned char *value; } options[] = {
 void NOptConfigLine(const char *key, int key_length, const char *value, int value_length)
 {
     unsigned i;
+#ifdef __LINUX__
+    if (key_length == 12 && !memcmp(key, "IPXNETSERVER", 12)) {
+        if (value_length >= (int)sizeof(NOptIPXNetServer)) value_length = sizeof(NOptIPXNetServer) - 1;
+        memcpy(NOptIPXNetServer, value, value_length);
+        NOptIPXNetServer[value_length] = 0;
+        return;
+    }
+#endif
     if (value_length < 1 || (value[0] != '0' && value[0] != '1')) return;
     for (i = 0; i < sizeof(options) / sizeof(options[0]); i++)
         if (key_length == (int)strlen(options[i].key) && !memcmp(key, options[i].key, key_length))
@@ -93,6 +103,11 @@ void NOptCfgBuild(void)
 #ifdef __WIN32__
     p += sprintf(p, "\r\n; Use GDI or WinG, waveOut and the Windows joystick API even when DirectX is there:\r\n\r\n"
                     "NoDirectX = %d\r\n", NOptNoDirectX);
+#endif
+#ifdef __LINUX__
+    p += sprintf(p, "\r\n; IPX netplay: Linux removed kernel IPX in 4.18. Without it, ZSNES uses an IPXNET\r\n"
+                    "; server (DOSBox IPXNET STARTSERVER), host or host:port, default port 213:\r\n\r\n"
+                    "IPXNetServer = %s\r\n", NOptIPXNetServer);
 #endif
 #ifdef __MSDOS__
     p += sprintf(p, "\r\n; No sound card detection at start-up or when a sound device is chosen\r\n"

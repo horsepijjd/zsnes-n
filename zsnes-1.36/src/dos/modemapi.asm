@@ -1,14 +1,19 @@
-; Modem / null-modem routines for the Win32s build, with the names and register interface of
-; zsnes-1.36/src/dos/modemrtn.asm (which programs the UART and its interrupt directly). The work
-; is done by the Win32 communications API in w32snet.c.
+; Modem / null-modem routines over the operating system's serial port API, with the names and
+; register interface of modemrtn.asm (which programs the UART and its interrupt directly). The
+; NetCom* functions do the work: the Win32 communications API in win32s/w32snet.c (Win32s build)
+; or termios in linux/lnxnet.c (Linux).
 
 %include "macros.mac"
 
-EXTSYM W32sComOpen,W32sComClose,W32sComPoll,W32sComSend,W32sComStatus
+EXTSYM NetComOpen,NetComClose,NetComPoll,NetComSend,NetComStatus
 
 SECTION .data
 
+%ifdef __LINUX__
+NEWSYM UartType, db 4           ; 4: Linux serial port (shown in the modem window)
+%else
 NEWSYM UartType, db 3           ; 3: Windows communications driver
+%endif
 NEWSYM cantinitmodem, db 1
 NEWSYM ModemInited, db 0
 NEWSYM modembuffer, times 2048 db 0
@@ -24,7 +29,7 @@ NEWSYM ModemGetChar
     push eax
     push ecx
     push edx
-    call W32sComPoll
+    call NetComPoll
     pop edx
     pop ecx
     pop eax
@@ -41,11 +46,12 @@ NEWSYM ModemGetChar
     pop eax
     ret
 
-; Out: al = 1 when the modem status line (mask in ecx) is on.
+; Out: al = 1 when the modem status line (mask in ecx) is on. NetComStatus returns the Win32
+; MS_*_ON bits: 10h CTS, 20h DSR, 40h ring, 80h carrier.
 StatusLine:
     push ecx
     push edx
-    call W32sComStatus
+    call NetComStatus
     pop edx
     pop ecx
     test eax,ecx
@@ -82,7 +88,7 @@ NEWSYM ModemSendChar
     push edx
     movzx eax,al
     push eax
-    call W32sComSend
+    call NetComSend
     add esp,4
     test eax,eax
     pop edx
@@ -96,7 +102,7 @@ NEWSYM ModemSendChar
 NEWSYM InitModem
     pushad
     mov byte[ModemInited],1
-    call W32sComOpen
+    call NetComOpen
     test eax,eax
     setnz byte[cantinitmodem]
     popad
@@ -115,7 +121,7 @@ NEWSYM DeInitModem
     pushad
     mov byte[ModemInited],0
     push dword 0
-    call W32sComClose
+    call NetComClose
     add esp,4
     popad
     ret
@@ -128,9 +134,9 @@ NEWSYM DeInitModemC
 .open
     pushad
     push dword 1
-    call W32sComClose
+    call NetComClose
     add esp,4
-    call W32sComOpen
+    call NetComOpen
     popad
     ret
 

@@ -1827,7 +1827,7 @@ NEWSYM StartGUI
     mov [pl1p209],eax
 .okayow
 %ifndef __MSDOS__
-%ifndef ZSNES_W32S
+%ifndef MULTI_REMOTE
     mov dword[GUINetPlayMenuData+1],'INTE'
     mov dword[GUINetPlayMenuData+5],'RNET'
     mov dword[GUINetPlayMenuData+1+14],'----'
@@ -3883,7 +3883,7 @@ GUITryMenuItem:
     jne near .nonet
 ;    cmp byte[GOSPort],3
 ;    je near .win32
-%if %isdef(__MSDOS__) || %isdef(ZSNES_W32S)
+%if %isdef(__MSDOS__) || %isdef(MULTI_REMOTE)
     cmp byte[CNetType],10
     jae .nomod
     mov byte[CNetType],0
@@ -4470,7 +4470,7 @@ DisplayMenu:
     jne near .nomenu5
 ;    cmp byte[GOSPort],3
 ;    je near .menu5b
-%if %isdef(__MSDOS__) || %isdef(ZSNES_W32S)
+%if %isdef(__MSDOS__) || %isdef(MULTI_REMOTE)
 %ifdef MULTI_REMOTE
     ; Only the netplay kinds the ZSNES-N options show (1 to 3 rows).
     pushad

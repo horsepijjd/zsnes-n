@@ -279,11 +279,20 @@ ProcessModem:
     call .writestr
     mov esi,.localid
     call .writestr
+%ifdef __MSDOS__
     push es
     mov es,[selc0040]
     mov ax,[es:108]
     mov [IPXInfoStr],ax
     pop es
+%else
+    ; No BIOS data area (its timer count is the DOS local ID): the platform picks the ID.
+    EXTSYM NetIPXLocalId
+    pushad
+    call NetIPXLocalId
+    mov [IPXInfoStr],ax
+    popad
+%endif
     call .writehex
     ; ipx
 ;    cmp byte[OSPort],1
@@ -295,6 +304,15 @@ ProcessModem:
     mov byte[ModemProcess],255
     mov esi,.noipx
     call .writestr
+%ifndef __MSDOS__
+    ; Why: no IPX protocol for the sockets API, no IPXNET server configured and so on.
+    EXTSYM NetIPXError
+    cmp byte[NetIPXError],0
+    je .noipxreason
+    mov esi,NetIPXError
+    call .writestr
+.noipxreason
+%endif
     ret
 .success
     mov byte[ModemProcess],31
@@ -357,10 +375,12 @@ ProcessModem:
     cmp byte[UartType],1
     je .nouart0
     mov esi,.uart2
-%ifdef ZSNES_W32S
+%ifndef __MSDOS__
     cmp byte[UartType],3
-    jne .nouart0
+    jb .nouart0
     mov esi,.uart3
+    je .nouart0
+    mov esi,.uart4
 %endif
 .nouart0
     call .writestr
@@ -922,8 +942,9 @@ ProcessModem:
 .uart0 db 'USING 8250 UART',13,10,0
 .uart1 db 'USING 16550A UART',13,10,0
 .uart2 db 'USING FOSSIL DRIVER',13,10,0
-%ifdef ZSNES_W32S
+%ifndef __MSDOS__
 .uart3 db 'USING WINDOWS COMM DRIVER',13,10,0
+.uart4 db 'USING LINUX SERIAL PORT',13,10,0
 %endif
 .tout db 'MODEM RESPONSE TIMEOUT',13,10,0
 .ata db 'ATA',13,0

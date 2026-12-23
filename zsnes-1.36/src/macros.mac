@@ -44,12 +44,18 @@ section .text
 %define NET_INTERNET_CODE 1
 %endif
 ; Internet, modem and IPX netplay chosen at run time (WhichRemote): the DOS build with
-; Internet support and the Win32s build.
+; Internet support, the Win32s build and the Linux N releases (IPX over kernel AF_IPX or a
+; DOSBox IPXNET server, modem over termios: linux/lnxnet.c).
 %ifdef DOS_INTERNET
 %define MULTI_REMOTE 1
 %endif
 %ifdef ZSNES_W32S
 %define MULTI_REMOTE 1
+%endif
+%ifdef __LINUX__
+%ifdef ZSNES_137N
+%define MULTI_REMOTE 1
+%endif
 %endif
 
 

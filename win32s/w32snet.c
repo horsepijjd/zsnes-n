@@ -4,7 +4,7 @@
      protocol on Windows 95, a NetWare IPX Winsock where one is installed on Windows 3.1). The
      packets go to the broadcast address on socket 0x869C, the DOS client's socket.
    - Modem / null modem: the Win32 communications API on COM1-COM4 (Win32s passes it to the
-     16-bit COMM driver). w32smodm.asm gives the routines the register interface of
+     16-bit COMM driver). dos/modemapi.asm gives the routines the register interface of
      dos/modemrtn.asm and calls these functions; received bytes go into the same ring buffer
      (modembuffer/modemhead/modemtail) the DOS interrupt handler fills.
    Everything runs from the emulator's thread: reads never block. */
@@ -31,8 +31,8 @@ static int ipxStarted;
 static int ipxSends, ipxReceives;
 static SOCKADDR_IPX ipxLocal;
 
-/* The reason IPX did not start, shown in the netplay window (see W32sIPXStatus). */
-char W32sIPXError[64];
+/* The reason IPX did not start, shown below UNABLE TO INIT IPX in the IPX window (guinetpl.inc). */
+char NetIPXError[64];
 
 void ipx_init(void)
 {
@@ -41,15 +41,15 @@ void ipx_init(void)
     int len, yes = 1;
     u_long nonblocking = 1;
     ipx_initcode = 1;
-    W32sIPXError[0] = 0;
+    NetIPXError[0] = 0;
     if (!ipxStarted) {
-        if (WSAStartup(MAKEWORD(1, 1), &data)) { strcpy(W32sIPXError, "NO WINSOCK"); W32sTrace("ipx: WSAStartup failed"); return; }
+        if (WSAStartup(MAKEWORD(1, 1), &data)) { strcpy(NetIPXError, "NO WINSOCK\r\n"); W32sTrace("ipx: WSAStartup failed"); return; }
         ipxStarted = 1;
     }
     ipxSocket = socket(AF_IPX, SOCK_DGRAM, NSPROTO_IPX);
     if (ipxSocket == INVALID_SOCKET) {
         int e = WSAGetLastError();
-        wsprintfA(W32sIPXError, "NO IPX PROTOCOL (%d)", e);
+        wsprintfA(NetIPXError, "NO IPX PROTOCOL (WINSOCK %d)\r\n", e);
         W32sTrace("ipx: socket(AF_IPX) failed with %d: no IPX protocol for Winsock", e);
         return;
     }
@@ -59,7 +59,7 @@ void ipx_init(void)
     addr.sa_socket = htons(IPX_SOCKET);
     if (bind(ipxSocket, (struct sockaddr *)&addr, sizeof(addr)) == SOCKET_ERROR) {
         int e = WSAGetLastError();
-        wsprintfA(W32sIPXError, "IPX BIND FAILED (%d)", e);
+        wsprintfA(NetIPXError, "IPX BIND FAILED (%d)\r\n", e);
         W32sTrace("ipx: bind to socket %04X failed with %d", IPX_SOCKET, e);
         closesocket(ipxSocket);
         ipxSocket = INVALID_SOCKET;
@@ -75,6 +75,13 @@ void ipx_init(void)
               (BYTE)ipxLocal.sa_nodenum[3], (BYTE)ipxLocal.sa_nodenum[4], (BYTE)ipxLocal.sa_nodenum[5]);
     ipxPendingSize = -1;
     ipx_initcode = 0;
+}
+
+/* The local ID the IPX window shows and the connection protocol compares (the DOS client uses
+   the BIOS timer count). */
+unsigned short NetIPXLocalId(void)
+{
+    return (unsigned short)(GetTickCount() ^ (GetCurrentProcessId() * 40503u));
 }
 
 void ipx_deinit(void)
@@ -145,7 +152,7 @@ static DWORD comBytesIn, comBytesOut;
 static const DWORD baudRates[] = { 9600, 14400, 19200, 28800, 38400, 57600, 115200 };
 
 /* Returns 0 when the port is open. */
-int W32sComOpen(void)
+int NetComOpen(void)
 {
     char name[8];
     DCB dcb;
@@ -199,7 +206,7 @@ int W32sComOpen(void)
     return 0;
 }
 
-void W32sComClose(int hangup)
+void NetComClose(int hangup)
 {
     if (com == INVALID_HANDLE_VALUE) return;
     if (hangup) {
@@ -212,10 +219,10 @@ void W32sComClose(int hangup)
     W32sTrace("modem: closed after %lu bytes in, %lu out", comBytesIn, comBytesOut);
 }
 
-DWORD W32sComStatus(void);
+DWORD NetComStatus(void);
 
 /* Moves the received bytes into the ring buffer the netplay code reads. */
-void W32sComPoll(void)
+void NetComPoll(void)
 {
     BYTE buf[512];
     DWORD n = 0, i;
@@ -225,7 +232,7 @@ void W32sComPoll(void)
     {
         static DWORD last;
         DWORD now = GetTickCount();
-        if (now - last >= 5000) { last = now; W32sTrace("modem: %lu bytes in, %lu out, status %04lX", comBytesIn, comBytesOut, W32sComStatus()); }
+        if (now - last >= 5000) { last = now; W32sTrace("modem: %lu bytes in, %lu out, status %04lX", comBytesIn, comBytesOut, NetComStatus()); }
     }
     // Not ClearCommError's queue count: Windows NT 3.1's serial driver reports 0 there. The read
     // timeouts (ReadIntervalTimeout MAXDWORD) make ReadFile return at once with what has arrived.
@@ -241,7 +248,7 @@ void W32sComPoll(void)
 }
 
 /* Returns 1 when the byte was sent. */
-int W32sComSend(unsigned char c)
+int NetComSend(unsigned char c)
 {
     DWORD n = 0;
     if (com == INVALID_HANDLE_VALUE) return 0;
@@ -251,7 +258,7 @@ int W32sComSend(unsigned char c)
 }
 
 /* Modem status lines: MS_RING_ON, MS_RLSD_ON (carrier), MS_DSR_ON, MS_CTS_ON. */
-DWORD W32sComStatus(void)
+DWORD NetComStatus(void)
 {
     DWORD s = 0;
     if (com == INVALID_HANDLE_VALUE || !GetCommModemStatus(com, &s)) return 0;

@@ -126,7 +126,7 @@ try {
             $objects += @($dxTarget, $dispatch)
         } elseif ($entry -eq 'dos\modemrtn.obj') {
             # Modem and null modem through the Win32 communications API (w32snet.c).
-            Invoke-Checked $Assembler ($asmDefs + @('-I./','-f','win32','-o',$target,"$here/w32smodm.asm"))
+            Invoke-Checked $Assembler ($asmDefs + @('-I./','-f','win32','-o',$target,"dos/modemapi.asm"))
         } elseif ($entry -eq 'win\zipxw.obj') {
             # IPX through Winsock (AF_IPX), behind the DOS port's IPX interface.
             Invoke-Checked cl ($cflags + @("/I$rt\src", "/Fo$target", "$here/w32snet.c"))

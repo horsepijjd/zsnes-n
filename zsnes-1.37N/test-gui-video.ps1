@@ -70,17 +70,22 @@ function Open-About($window) {
     [GuiVideoTest]::Click($window,208,8)
     [GuiVideoTest]::Click($window,206,82)
 }
+# The holiday choices are in Misc > About > N OPTIONS (window at 30,30).
+function Open-NOptions($window) {
+    Open-About $window
+    [GuiVideoTest]::Click($window,175,39)
+}
 function Assert-HolidayRadios($window, [int]$scale, [int]$santa, [int]$april) {
     [GuiVideoTest]::ParkMouse($window)
-    $columns=@(197,215,232)
+    $columns=@(157,175,192)
     foreach ($row in 0,1) {
         $selected=@($santa,$april)[$row]
         $colors=@($columns | ForEach-Object {
-            [GuiVideoTest]::Pixel($window,($_*$scale),((48+12*$row)*$scale))
+            [GuiVideoTest]::Pixel($window,($_*$scale),((58+12*$row)*$scale))
         })
         $empty=$colors[($selected+1)%3]
         if ($empty -ne $colors[($selected+2)%3] -or $colors[$selected] -le $empty -or $colors[$selected] -eq [uint32]::MaxValue) {
-            throw "Unexpected About radio selection in row $row, expected column $selected, got $colors"
+            throw "Unexpected N Options radio selection in row $row, expected column $selected, got $colors"
         }
     }
 }
@@ -141,12 +146,12 @@ try {
             if ($colors.Count -lt 3) { throw 'Fire Effect is missing text or shadow' }
         } finally { $options.Dispose() }
         if ($Check138Sound) { [GuiVideoTest]::Click($window,138,86) }
-        Open-About $window
+        Open-NOptions $window
         [GuiVideoTest]::ParkMouse($window)
         $about=[GuiVideoTest]::Capture($window)
         try {
             if ($Capture) { $about.Save([IO.Path]::ChangeExtension($Capture,'about.png'),[Drawing.Imaging.ImageFormat]::Png) }
-            foreach ($label in @(@(182,34,4),@(208,34,2),@(222,34,3),@(161,46,5),@(125,58,11))) {
+            foreach ($label in @(@(142,44,4),@(168,44,2),@(182,44,3),@(121,56,5),@(85,68,11))) {
                 $pairs=0
                 for ($y=$label[1];$y -lt $label[1]+7;$y++) {
                     for ($x=$label[0];$x -lt $label[0]+6*$label[2];$x++) {
@@ -161,18 +166,18 @@ try {
         } finally { $about.Dispose() }
         Assert-HolidayRadios $window 2 0 0
         # Select out of order and click a selected option again.
-        $columns=@(197,215,232)
+        $columns=@(157,175,192)
         $april=0
         foreach ($pair in @(@(2,1),@(2,1),@(1,2),@(0,0),@(2,1))) {
             $santa=$pair[0]
             $p.Refresh()
             $oldTitle=$p.MainWindowTitle
-            [GuiVideoTest]::Click($window,$columns[$santa],48)
+            [GuiVideoTest]::Click($window,$columns[$santa],58)
             Assert-HolidayRadios $window 2 $santa $april
             $p.Refresh()
             if ($p.MainWindowTitle -ne $oldTitle) { throw 'Santa selection changed the April Fools setting' }
             $april=$pair[1]
-            [GuiVideoTest]::Click($window,$columns[$april],60)
+            [GuiVideoTest]::Click($window,$columns[$april],70)
             Assert-HolidayRadios $window 2 $santa $april
             $p.Refresh()
             if (($p.MainWindowTitle -match 'April Fools') -ne ($april -eq 1)) { throw "April Fools setting $april was not applied" }
@@ -189,7 +194,7 @@ try {
             if ($settings.Length -notin 13197,13454,13455 -or $settings[13195] -ne $santa -or $settings[13196] -ne $april) {
                 throw "Expected saved holiday settings $santa,$april, got $($settings[-2]),$($settings[-1])"
             }
-            Open-About $window
+            Open-NOptions $window
         }
     } finally { if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() } }
     Set-Content (Join-Path $dir 'zsnesw.cfg') 'VideoModeWin = 33' -Encoding Ascii
@@ -198,7 +203,7 @@ try {
     try {
         $window = Wait-Client $p 768 672
         Start-Sleep -Milliseconds 500
-        Open-About $window
+        Open-NOptions $window
         Assert-HolidayRadios $window 3 2 1
         'Santa and April Fools radio selections are independent, exclusive, and restored after restart.'
         [GuiVideoTest]::Click($window,70,8)

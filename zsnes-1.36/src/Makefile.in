@@ -62,6 +62,10 @@ OBJS=${CHIPSOBJ} ${CPUOBJ} ${WINOBJ} ${WINDOSOBJ} ${GUIOBJ} ${VIDEOBJ} ${ZIPOBJ}
 ifneq ($(filter 137 138 139,$(RELEASE)),)
 include rel137.mk
 WINOBJ := $(filter-out linux/ztcp.o,$(WINOBJ)) win/ztcp.o
+# IPX (kernel AF_IPX or DOSBox IPXNET over UDP) and modem netplay (termios) behind the DOS
+# port's interfaces: dos/zsipx.asm over linux/lnxnet.c, dos/modemapi.asm instead of the UART code.
+WINOBJ := $(filter-out linux/zipxw.o,$(WINOBJ)) dos/zsipx.o linux/lnxnet.o
+WINDOSOBJ := $(filter-out dos/modemrtn.o,$(WINDOSOBJ)) dos/modemapi.o
 ifneq ($(filter 138 139,$(RELEASE)),)
 WINOBJ += win/pub138.o win/netdir.o win/netcart.o
 endif
