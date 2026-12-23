@@ -52,6 +52,7 @@ int main(int argc, char **argv)
         if (argc == 2 && !strcmp(argv[1], "trust")) {
             WOLFSSL_CTX *ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
             ok = ctx && NetCATrust(ctx);
+            printf("SOURCE=%s\n", NetCASource(0));
             if (ctx) wolfSSL_CTX_free(ctx);
         } else if (argc == 4 && !strcmp(argv[1], "update") && !NetStartup()) {
             NetCAUpdate(atoi(argv[2]), atoi(argv[3]), 0);

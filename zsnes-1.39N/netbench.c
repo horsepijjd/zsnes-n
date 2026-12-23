@@ -147,6 +147,13 @@ int main(int argc, char **argv)
 #ifndef _WIN32
     int check_ca;
 #endif
+#endif
+    /* The Encryption window's CA ROOTS line for the settings in this directory. */
+    if (argc == 2 && !strcmp(argv[1], "--roots")) {
+        puts(NetCryptoLine(0, 8));
+        return 0;
+    }
+#ifndef __DJGPP__
     if (argc == 2 && !strcmp(argv[1], "--download-ca")) {
         NetCryptoSelect(0, 5, 0);
         puts(NetCryptoLine(0, 6));

@@ -3465,7 +3465,7 @@ DisplayCryptoClick:
     CryptoOptionClick 150,198,CryptoCAOptionsY,4,2
     GUIPHoldbutton 8,CryptoDownloadY,135,CryptoDownloadBottom,CryptoDownloadButton
 %ifdef __MSDOS__
-    CryptoOptionClick 8,130,148,8,-1
+    CryptoOptionClick 8,130,CryptoWarmupY,8,-1
 %endif
     ret
 

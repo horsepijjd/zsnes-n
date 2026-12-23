@@ -6031,9 +6031,10 @@ DisplayCryptoWindow:
     CryptoRadio 150,CryptoCAOptionsY,2,GUICryptoManual,2
     DrawGUIButton CryptoWindow,8,CryptoDownloadY,135,CryptoDownloadBottom,GUICABundleButton,CryptoDownloadButton,0,0,4
     CryptoText CryptoWindow,0,6,CryptoDownloadBottom+5
+    CryptoText CryptoWindow,0,8,CryptoRootsY
 %ifdef __MSDOS__
-    CryptoCheckbox 8,148,GUICryptoWarmup,0
-    CryptoText CryptoWindow,0,7,162
+    CryptoCheckbox 8,CryptoWarmupY,GUICryptoWarmup,0
+    CryptoText CryptoWindow,0,7,CryptoWarmupY+14
 %endif
     ret
 

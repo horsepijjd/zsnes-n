@@ -55,12 +55,80 @@ const char *NetCAStatus(void)
 #endif
 }
 
-static int trust_path(WOLFSSL_CTX *context, const char *path)
+/* The managed store, in this order: CACERT.PEM in the configuration directory (where downloads
+   go; on DOS CACERT.BAK while an interrupted update left only the backup), CACERT.PEM in the
+   program's directory when that is another directory, else the built-in snapshot (rootca.h).
+   Builds without curl (ZSNES_OFFLINE_CA) use the same order. */
+enum { ROOTS_BUILTIN, ROOTS_CONFIG, ROOTS_BACKUP, ROOTS_PROGRAM };
+static int failed_source = -1;  /* a CACERT.PEM that wolfSSL could not load, until one loads */
+
+#ifdef __DJGPP__
+extern char **__crt0_argv;
+#endif
+
+static int program_path(char *out, size_t size)
+{
+    char exe[1024], *p, *last = NULL;
+    size_t length;
+#ifdef _WIN32
+    DWORD got = GetModuleFileNameA(NULL, exe, sizeof exe);
+    if (!got || got >= sizeof exe) return 0;
+#elif defined(__DJGPP__)
+    if (!__crt0_argv || !__crt0_argv[0] || strlen(__crt0_argv[0]) >= sizeof exe) return 0;
+    strcpy(exe, __crt0_argv[0]);
+#else
+    ssize_t got = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (got <= 0) return 0;
+    exe[got] = 0;
+#endif
+    for (p = exe; *p; ++p) if (*p == '/' || *p == '\\' || *p == ':') last = p;
+    if (!last) return 0;
+    last[1] = 0;
+    length = strlen(exe);
+    if (length + sizeof "CACERT.PEM" > size) return 0;
+    strcpy(out, exe);
+    strcpy(out + length, "CACERT.PEM");
+    return 1;
+}
+
+static int same_file_name(const char *left, const char *right)
+{
+#ifdef __LINUX__
+    return strcmp(left, right) == 0;
+#else
+    for (; *left && *right; ++left, ++right) {
+        int a = (unsigned char)*left, b = (unsigned char)*right;
+        if (a == '\\') a = '/';
+        if (b == '\\') b = '/';
+        if (a >= 'a' && a <= 'z') a -= 32;
+        if (b >= 'a' && b <= 'z') b -= 32;
+        if (a != b) return 0;
+    }
+    return *left == *right;
+#endif
+}
+
+static int managed_source(char *path, size_t size)
+{
+    char config[1024];
+    if (NetCryptoConfigPath(config, sizeof config, "CACERT.PEM") && strlen(config) < size) {
+        strcpy(path, config);
+        if (access(path, F_OK) == 0) return ROOTS_CONFIG;
+#ifdef __DJGPP__
+        if (NetCryptoConfigPath(path, size, "CACERT.BAK") && access(path, F_OK) == 0) return ROOTS_BACKUP;
+#endif
+    } else {
+        config[0] = 0;
+    }
+    if (program_path(path, size) && !same_file_name(path, config) && access(path, F_OK) == 0)
+        return ROOTS_PROGRAM;
+    return ROOTS_BUILTIN;
+}
+
+static int trust_builtin(WOLFSSL_CTX *context)
 {
     const unsigned char *p = fallback_ca;
     size_t left = sizeof fallback_ca;
-    if (access(path, F_OK) == 0)
-        return wolfSSL_CTX_load_verify_locations(context, path, NULL) == WOLFSSL_SUCCESS;
     while (left > 2) {
         unsigned int length = (p[0] << 8) | p[1];
         if (!length || length > left - 2 ||
@@ -75,12 +143,31 @@ static int trust_path(WOLFSSL_CTX *context, const char *path)
 int NetCATrust(WOLFSSL_CTX *context)
 {
     char path[1024];
-    if (!NetCryptoConfigPath(path, sizeof path, "CACERT.PEM")) return 0;
-#ifdef __DJGPP__
-    if (access(path, F_OK) && NetCryptoConfigPath(path, sizeof path, "CACERT.BAK"))
-        return trust_path(context, path);
-#endif
-    return trust_path(context, path);
+    int source = managed_source(path, sizeof path), ok;
+    if (source == ROOTS_BUILTIN) return trust_builtin(context);
+    /* A CACERT.PEM that is there but cannot be loaded fails closed: it may hold fewer roots on purpose. */
+    ok = wolfSSL_CTX_load_verify_locations(context, path, NULL) == WOLFSSL_SUCCESS;
+    failed_source = ok ? -1 : source;
+    return ok;
+}
+
+/* The Encryption window's CA ROOTS line: the managed store's source now, "fallback" when Windows
+   uses it because the Windows roots could not be loaded. Checked about once a second. */
+const char *NetCASource(int fallback)
+{
+    static char text[48];
+    static unsigned calls;
+    static int source = -1;
+    char path[1024];
+    const char *name;
+    if (source < 0 || ++calls >= 60) {
+        calls = 0;
+        source = managed_source(path, sizeof path);
+    }
+    name = source == ROOTS_BACKUP ? "CACERT.BAK" : source == ROOTS_BUILTIN ? "BUILT-IN SNAPSHOT" :
+           source == ROOTS_PROGRAM && !fallback && source != failed_source ? "CACERT.PEM (PROGRAM DIR)" : "CACERT.PEM";
+    sprintf(text, "CA ROOTS: %s%s", name, source == failed_source ? " (BAD FILE)" : fallback ? " (FALLBACK)" : "");
+    return text;
 }
 
 #ifndef ZSNES_OFFLINE_CA
@@ -142,7 +229,8 @@ static int install_bundle(const char *pending, const char *path, int manual)
 static CURLcode tls_roots(CURL *curl, void *context, void *path)
 {
     (void)curl;
-    return trust_path(context, path) ? CURLE_OK : CURLE_SSL_CACERT_BADFILE;
+    (void)path;
+    return NetCATrust(context) ? CURLE_OK : CURLE_SSL_CACERT_BADFILE;
 }
 
 typedef struct {

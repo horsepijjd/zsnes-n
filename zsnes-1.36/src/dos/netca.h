@@ -7,5 +7,6 @@ void NetCAUpdate(int interval, int manual, int require_warmup);
 void NetCACancelAutomaticUpdate(void);
 #endif
 const char *NetCAStatus(void);
+const char *NetCASource(int fallback);
 
 #endif

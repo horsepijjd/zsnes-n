@@ -29,7 +29,7 @@ class Guest:
             'my_ip=10.0.2.15\nnetmask=255.255.255.0\ngateway=10.0.2.2\n'
             'DOMAIN.TIMEOUT=5\nHOSTS=C:\\HOSTS\n', encoding='ascii')
 
-    def run(self, command, cpu='pentium_mmx'):
+    def run(self, command, cpu='pentium_mmx', expect=True):
         output = self.root / 'RESULT.TXT'
         if output.exists():
             output.unlink()
@@ -51,12 +51,13 @@ class Guest:
             raise RuntimeError(f'DOSBox-X timed out on {command}\n{report}\n'
                                f'{log.read_text(errors="replace")[-2200:]}') from error
         report = output.read_text(errors='replace') if output.exists() else ''
-        check('RESULT=PASS' in report, f'{cpu} {command} failed\n{report}\n{log.read_text(errors="replace")[-1600:]}')
+        if expect:
+            check('RESULT=PASS' in report, f'{cpu} {command} failed\n{report}\n{log.read_text(errors="replace")[-1600:]}')
         return report
 
 
 @contextmanager
-def https_fixture(root, openssl):
+def https_fixture(root, openssl, serve=True):
     def generate(*arguments):
         subprocess.run([openssl, *arguments], cwd=root, capture_output=True, check=True)
 
@@ -69,6 +70,9 @@ def https_fixture(root, openssl):
     generate('x509', '-req', '-in', 'host.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial',
              '-days', '1', '-extfile', 'leaf.ext', '-out', 'host.pem')
     pem = (root / 'ca.pem').read_bytes()
+    if not serve:
+        yield pem, None, []
+        return
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -102,7 +106,9 @@ def https_fixture(root, openssl):
 
 def local_cases(root, args):
     guest = Guest(root / 'guest', args)
-    guest.run('trust')  # No CACERT.PEM. Load the embedded DER roots.
+    report = guest.run('trust')  # No CACERT.PEM. Load the embedded DER roots.
+    check('SOURCE=CA ROOTS: BUILT-IN SNAPSHOT' in report, f'built-in snapshot not reported\n{report}')
+
     for cpu in ('486', 'pentium_mmx'):
         check('TIMING POOL' in guest.run('rng', cpu), f'{cpu} did not use unattended timing')
     seed = guest.root / 'ZSNES.RND'
@@ -111,10 +117,27 @@ def local_cases(root, args):
     check(not seed.exists(), 'external seed was not consumed')
     print('PASS embedded trust and no-input RNG on 486 and Pentium, plus mouse and key changes after seeding')
 
+    if args.offline:
+        # A build without curl: the managed store still prefers CACERT.PEM, then CACERT.BAK.
+        with https_fixture(root, args.openssl, serve=False) as (pem, _, _):
+            (guest.root / 'CACERT.BAK').write_bytes(pem)
+            report = guest.run('trust')
+            check('SOURCE=CA ROOTS: CACERT.BAK' in report, f'CACERT.BAK not used\n{report}')
+            (guest.root / 'CACERT.PEM').write_bytes(pem)
+            report = guest.run('trust')
+            check('SOURCE=CA ROOTS: CACERT.PEM' in report, f'CACERT.PEM not used\n{report}')
+            (guest.root / 'CACERT.PEM').write_bytes(b'not a certificate\n')
+            check('RESULT=FAIL' in guest.run('trust', expect=False), 'an unreadable CACERT.PEM fell back to other roots')
+        print('PASS offline build: built-in snapshot without a file, CACERT.BAK, then CACERT.PEM; an unreadable CACERT.PEM fails')
+        return
+
     with https_fixture(root, args.openssl) as (pem, server, requests):
         (guest.root / 'HOSTS').write_text('10.0.2.2 curl.se\n', encoding='ascii')
         bundle, stamp = guest.root / 'CACERT.PEM', guest.root / 'CACERT.TIM'
         bundle.write_bytes(pem)
+        report = guest.run('trust')
+        check('SOURCE=CA ROOTS: CACERT.PEM' in report, f'CACERT.PEM not used\n{report}')
+        # The fixture's root is only in CACERT.PEM, so the TLS 1.3 download below verifies with it.
         # Old CA mtime makes the first request conditional while permitting an update.
         past = time.time() - 86400
         os.utime(bundle, (past, past))
@@ -164,6 +187,8 @@ def main():
     parser.add_argument('--tz', default='UTC0', help='DOS TZ matching the DOSBox-X guest clock')
     parser.add_argument('--live', action='store_true', help='also test the public HTTPS endpoint')
     parser.add_argument('--live-only', action='store_true', help='test only the public endpoint')
+    parser.add_argument('--offline', action='store_true',
+                        help='a probe built with -OfflineCA (no curl): trust source checks only')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='dostest-', dir=Path.cwd()) as folder:
         root = Path(folder)

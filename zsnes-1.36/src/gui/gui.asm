@@ -715,6 +715,13 @@ CryptoCAHeadingY equ 107
 CryptoCAOptionsY equ CryptoCAHeadingY+12
 CryptoDownloadY equ CryptoCAOptionsY+15
 CryptoDownloadBottom equ CryptoDownloadY+11
+CryptoRootsY equ CryptoDownloadBottom+16  ; where the trusted CA roots come from (NetCryptoLine 0, 8)
+%ifdef __MSDOS__
+CryptoWarmupY equ CryptoRootsY+11
+CryptoHeight equ CryptoWarmupY+29
+%else
+CryptoHeight equ 177
+%endif
 CryptoCipherY equ CryptoAlgorithmY+CryptoCipherFirst*CryptoAlgorithmStep+CryptoCipherGap
 CryptoAllowX equ 126
 CryptoPreferX equ 165
@@ -846,7 +853,7 @@ GUIwinsizey dd 0,190 ,3*16,166 ,190 ,192 ,188 ,191 ,40  ,189  ,150  ,AboutHeight
              dd 46
 %endif
 %ifdef ZSNES_139N
-             dd 177,72,163
+             dd CryptoHeight,72,163
 %endif
 %ifdef SOUND_CFG_WINDOW
              dd SoundCfgHeight

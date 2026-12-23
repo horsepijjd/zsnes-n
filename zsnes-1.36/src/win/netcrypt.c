@@ -185,10 +185,18 @@ static int crypto_ready(void)
     return initialized;
 }
 
+#ifdef _WIN32
+/* -1 not known yet, else whether the Windows roots could not be loaded (the managed store is used). */
+static int windows_roots_failed = -1;
+#endif
+
 static int load_roots(WOLFSSL_CTX *context)
 {
 #ifdef _WIN32
-    if (!managed_roots && WinNetLoadRoots(context)) return 1;
+    if (!managed_roots) {
+        windows_roots_failed = !WinNetLoadRoots(context);
+        if (!windows_roots_failed) return 1;
+    }
 #elif !defined(__DJGPP__)
     if (!managed_roots) return wolfSSL_CTX_load_system_CA_certs(context) == WOLFSSL_SUCCESS;
 #endif
@@ -823,6 +831,23 @@ const char *NetCryptoLine(int page, int row)
     }
     if (page == 1 && row >= 0 && row < METHODS) return methods[row].label;
     if (page == 0 && row == 6) return NetCAStatus();
+    if (page == 0 && row == 8) {
+        load_settings();
+#ifdef _WIN32
+        if (!managed_roots) {
+            if (windows_roots_failed < 0) {
+                /* Once, before the first connection: try the Windows roots (no CryptoAPI on Win32s). */
+                WOLFSSL_CTX *probe = crypto_ready() ? wolfSSL_CTX_new(wolfTLSv1_3_client_method()) : NULL;
+                windows_roots_failed = !probe || !WinNetLoadRoots(probe);
+                if (probe) wolfSSL_CTX_free(probe);
+            }
+            return windows_roots_failed ? NetCASource(1) : "CA ROOTS: WINDOWS STORE";
+        }
+#elif !defined(__DJGPP__)
+        if (!managed_roots) return "CA ROOTS: SYSTEM STORE";
+#endif
+        return NetCASource(0);
+    }
 #ifdef __DJGPP__
     if (page == 0 && row == 7) return DOSNetEntropyStatus();
 #endif

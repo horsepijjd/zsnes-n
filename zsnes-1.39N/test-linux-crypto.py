@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
+import shutil
 import socket
 import socketserver
 import ssl
@@ -91,6 +92,28 @@ def reject_tls12(binary, folder):
     print("PASS TLS 1.2 rejected")
 
 
+def roots(binary, folder):
+    """The Encryption window's CA ROOTS line for the settings in folder."""
+    return subprocess.run([binary, "--roots"], cwd=folder, capture_output=True, text=True,
+                          timeout=18, check=True).stdout.strip()
+
+
+def connect(binary, host, client):
+    with listener(binary, host, "tcp") as (server, port):
+        guest = subprocess.run([binary, "127.0.0.1", "tcp", str(port), "64"], cwd=client,
+                               capture_output=True, text=True, timeout=18)
+        report = (client / "BENCH.OUT").read_text(encoding="ascii")
+        server_report, _ = server.communicate(timeout=18)
+    return guest.returncode == server.returncode == 0 and "roundtrips=64" in report, report, server_report
+
+
+def make_root(openssl, ip, key, bundle):
+    subprocess.run([openssl, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+                    "-nodes", "-days", "1", "-subj", "/CN=Managed root test",
+                    "-addext", f"subjectAltName=IP:{ip}", "-keyout", str(key), "-out", str(bundle)],
+                   capture_output=True, check=True)
+
+
 def managed_trust(binary, root, openssl):
     client = root / "client"
     host = root / "host"
@@ -98,26 +121,48 @@ def managed_trust(binary, root, openssl):
     host.mkdir()
     settings(client, 1, verify=True, managed=True)
     settings(host, 1, custom=True)
+    bundle = client / "CACERT.PEM"
+    key = host / "key.pem"
+    check(roots(binary, client) == "CA ROOTS: BUILT-IN SNAPSHOT", roots(binary, client))
     for ip, trusted in (("127.0.0.1", True), ("127.0.0.2", False)):
-        bundle = client / "CACERT.PEM"
-        key = host / "key.pem"
-        subprocess.run([openssl, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
-                        "-nodes", "-days", "1", "-subj", "/CN=Managed root test",
-                        "-addext", f"subjectAltName=IP:{ip}", "-keyout", str(key), "-out", str(bundle)],
-                       capture_output=True, check=True)
+        make_root(openssl, ip, key, bundle)
         (host / "ZSNES.PEM").write_bytes(bundle.read_bytes() + key.read_bytes())
-        with listener(binary, host, "tcp") as (server, port):
-            guest = subprocess.run([binary, "127.0.0.1", "tcp", str(port), "64"], cwd=client,
-                                   capture_output=True, text=True, timeout=18)
-            report = (client / "BENCH.OUT").read_text(encoding="ascii")
-            server_report, _ = server.communicate(timeout=18)
+        ok, report, server_report = connect(binary, host, client)
         if trusted:
-            check(guest.returncode == server.returncode == 0 and "roundtrips=64" in report,
-                  f"Managed CA bundle rejected a trusted peer\n{report}\n{server_report}")
+            check(ok, f"Managed CA bundle rejected a trusted peer\n{report}\n{server_report}")
+            check(roots(binary, client) == "CA ROOTS: CACERT.PEM", roots(binary, client))
         else:
-            check(guest.returncode and server.returncode and "error=D/TLS HANDSHAKE FAILED" in report,
+            check(not ok and "error=D/TLS HANDSHAKE FAILED" in report,
                   f"Managed CA bundle accepted a mismatched IP address\n{report}\n{server_report}")
     print("PASS managed CA bundle trusts a local root and enforces the peer address")
+
+    # The root is only in CACERT.PEM: without the file, the built-in snapshot rejects the peer.
+    make_root(openssl, "127.0.0.1", key, bundle)
+    (host / "ZSNES.PEM").write_bytes(bundle.read_bytes() + key.read_bytes())
+    pem = bundle.read_bytes()
+    bundle.unlink()
+    check(roots(binary, client) == "CA ROOTS: BUILT-IN SNAPSHOT", roots(binary, client))
+    ok, report, server_report = connect(binary, host, client)
+    check(not ok and "error=D/TLS HANDSHAKE FAILED" in report,
+          f"The built-in snapshot accepted a root that is only in CACERT.PEM\n{report}\n{server_report}")
+    print("PASS without CACERT.PEM the built-in snapshot is used and does not trust the local root")
+
+    # CACERT.PEM next to the program, not in the configuration directory.
+    program = root / "program"
+    program.mkdir()
+    copy = str(program / Path(binary).name)
+    shutil.copy2(binary, copy)
+    (program / "CACERT.PEM").write_bytes(pem)
+    check(roots(copy, client) == "CA ROOTS: CACERT.PEM (PROGRAM DIR)", roots(copy, client))
+    ok, report, server_report = connect(copy, host, client)
+    check(ok, f"CACERT.PEM in the program directory was not used\n{report}\n{server_report}")
+    # The configuration directory's CACERT.PEM comes first, and one that cannot be loaded fails closed.
+    bundle.write_bytes(b"not a certificate\n")
+    check(roots(copy, client) == "CA ROOTS: CACERT.PEM", roots(copy, client))
+    ok, report, server_report = connect(copy, host, client)
+    check(not ok, f"An unreadable CACERT.PEM in the configuration directory was skipped\n{report}")
+    bundle.unlink()
+    print("PASS CACERT.PEM next to the program is used after the configuration directory's, before the built-in snapshot")
 
 
 def ca_refresh_policy(binary, root):
@@ -168,6 +213,8 @@ def main():
     parser.add_argument("--skip-system-trust", action="store_true",
                         help="run transport checks only on a host without access to its CA store")
     parser.add_argument("--openssl", default="openssl", help="OpenSSL CLI for the managed CA fixture")
+    parser.add_argument("--offline", action="store_true",
+                        help="a build without CA downloads (VC6 and Win32s): skip the download policy check")
     args = parser.parse_args()
     binary = str(args.probe.resolve(strict=True))
     with tempfile.TemporaryDirectory(prefix="zsnes-linux-crypto-") as temp:
@@ -178,7 +225,8 @@ def main():
         if not args.skip_system_trust:
             exchange(binary, root / "untrusted", "tcp", 1, verify=True)
         managed_trust(binary, root / "managed", args.openssl)
-        ca_refresh_policy(binary, root / "refresh")
+        if not args.offline:
+            ca_refresh_policy(binary, root / "refresh")
         reject_tls12(binary, root / "tls12")
 
 
