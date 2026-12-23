@@ -277,6 +277,7 @@ extern unsigned int BaudRate;
 
 static int com = -1;
 static unsigned long comBytesIn, comBytesOut;
+unsigned long NetComStatus(void);
 
 /* BaudRate is the index of the DOS UART divisor table (modemrtn.asm BRateSel). */
 static const speed_t baudRates[] = {B9600, B19200, B19200, B38400, B38400, B57600, B115200};
@@ -342,6 +343,14 @@ void NetComPoll(void)
     unsigned char buf[512];
     ssize_t n, i;
     if (com < 0) return;
+    if (getenv("ZSNES_NET_TRACE")) {
+        static time_t last;
+        time_t now = time(NULL);
+        if (now - last >= 5) {
+            fprintf(stderr, "zsnes net: serial %lu bytes in, %lu out, lines %02lX\n", comBytesIn, comBytesOut, NetComStatus());
+            last = now;
+        }
+    }
     n = read(com, buf, sizeof buf);
     if (n <= 0) return;
     for (i = 0; i < n; ++i) {

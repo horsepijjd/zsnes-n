@@ -39,8 +39,8 @@ cp '$wslAck' "`$work/.zsnes/zguicfgl.dat"
 cd "`$work"
 export HOME="`$work" SDL_AUDIODRIVER=dummy ZSNES_NET_TRACE=1 ZSNES_IPXNET='${HostAddress}:$Port' ZSNES_SANTA=off ZSNES_APRIL_FOOLS=off
 second=''
-if [ '$Mode' = LinuxPair ]; then second="'$wslExe' /ICNN LINUXTWO '`$work' &"; fi
-xvfb-run -a -s '-screen 0 640x480x24' sh -c "$second '$wslExe' /ICNN LINUXSIDE '`$work' & sleep $Seconds; import -window root '$wslShots/ipxnet-linux-$Mode.png'; kill %1 %2 2>/dev/null" 2>&1 | grep -i 'net:' || true
+if [ '$Mode' = LinuxPair ]; then second="'$wslExe' /ICNN LINUXTWO '\`$work' &"; fi
+xvfb-run -a -s '-screen 0 640x480x24' sh -c "$second '$wslExe' /ICNN LINUXSIDE '\`$work' & sleep $Seconds; import -window root '$wslShots/ipxnet-linux-$Mode.png'; kill %1 %2 2>/dev/null" 2>&1 | grep -i 'net:' || true
 "@
     $scriptFile = Join-Path $dir 'linux.sh'
     [IO.File]::WriteAllText($scriptFile, $script.Replace("`r", ''))
