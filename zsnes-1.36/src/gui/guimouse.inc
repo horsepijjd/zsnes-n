@@ -3391,7 +3391,7 @@ DisplayGUIAboutClick:
     ret
 
 %ifdef ZSNES_137N
-; ZSNES-N options window (guiwindp.inc): the holiday and ROM transfer choices, then check boxes.
+; ZSNES-N options window (guiwindp.inc): the holiday and ROM transfer choices, check boxes, Joypad1 defaults.
 DisplayNOptsClick:
     mov bl,[SantaMode]
     mov bh,[AprilMode]
@@ -3416,6 +3416,11 @@ DisplayNOptsClick:
 %ifdef __MSDOS__
     GUIClickCButton 8,98,byte[NOptNoSoundDetect]
 %endif
+    GUIPButtonHole NOptsPadNavX,NOptsPadY+10,byte[NOptPadMode],1
+    GUIPButtonHole NOptsPadMouseX,NOptsPadY+10,byte[NOptPadMode],2
+    GUIPButtonHole NOptsPadOffX,NOptsPadY+10,byte[NOptPadMode],0
+    GUIClickCButton NOptsPadNavX,NOptsPadY+34,byte[NOptPadNavNoKeys]
+    GUIClickCButton NOptsPadMouseX,NOptsPadY+34,byte[NOptPadMouseNoKeys]
     cmp bl,[SantaMode]
     jne .applyholiday
     cmp bh,[AprilMode]

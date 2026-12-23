@@ -1,4 +1,5 @@
-; Session state only. Keep the saved JoyPad1Move checkbox binary.
+; Session state. The starting mode and keyboard settings are the Misc Options ones (nopts.c);
+; keep the saved JoyPad1Move checkbox binary.
 %define PAD_OFF 0
 %define PAD_NAV 1
 %define PAD_MOUSE 2
@@ -38,9 +39,17 @@ GUIReadPad:
     jne .enable
     call GUIReleasePointer
 .enable:
+    ; Start in the Misc Options default mode (nopts.c), with its keyboard setting.
     mov [PadEnabled],al
+    test al,al
+    jz .startmode
+    mov al,[NOptPadMode]
+    cmp al,PAD_MOUSE
+    jbe .startmode
+    mov al,PAD_NAV
+.startmode:
     mov [PadMode],al
-    mov byte[PadKeysOff],0
+    call PadKeyboardDefault
     mov byte[PadButtons],0
 .poll:
     cmp byte[PadEnabled],0
@@ -80,8 +89,7 @@ GUIReadPad:
     xor eax,eax
 .changed:
     mov [PadMode],al
-    cmp al,PAD_MOUSE
-    sete byte[PadKeysOff]
+    call PadKeyboardDefault
     mov eax,[PadModeText+eax*4]
     jmp .notice
 .toggle:
@@ -95,6 +103,26 @@ GUIReadPad:
     mov [GUICMessage],eax
     mov dword[GUICTimer],50
 .return:
+    ret
+
+; GUI keyboard input for the mode in al: off in navigation or mouse mode when the Misc Options
+; check box for that mode is ticked (by default only mouse mode), on when disabled.
+PadKeyboardDefault:
+    mov byte[PadKeysOff],0
+    push edx
+    cmp al,PAD_NAV
+    jne .mouse
+    mov dl,[NOptPadNavNoKeys]
+    jmp .store
+.mouse:
+    cmp al,PAD_MOUSE
+    jne .done
+    mov dl,[NOptPadMouseNoKeys]
+.store:
+    and dl,1
+    mov [PadKeysOff],dl
+.done:
+    pop edx
     ret
 
 ; Cancel pending clicks when changing pointer source.

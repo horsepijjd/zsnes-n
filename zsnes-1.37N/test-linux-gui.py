@@ -154,11 +154,12 @@ def line(process, prefix):
     return message
 
 
-def open_window(stack, exe, work, mode, font, evidence, convert, link=None):
+def open_window(stack, exe, work, mode, font, evidence, convert, link=None, cfg=""):
     home = work / ("profile-" + str(len(list(work.iterdir()))))
     config = home / ".zsnes"
     config.mkdir(parents=True)
-    (config / "zsnesl.cfg").write_text("VideoModeLin = {}\n".format(mode))
+    # zsnes.cfg lines end at a carriage return (cfgload.asm ignores line feeds).
+    (config / "zsnesl.cfg").write_bytes("VideoModeLin = {}\n{}".format(mode, cfg).replace("\n", "\r\n").encode())
     shutil.copyfile(TEST_FILES / "gui-acknowledged.dat", config / "zguicfgl.dat")
     (home / "sdl-test-input.so").symlink_to(TEST_FILES / "sdl-test-input.so")
     env = dict(os.environ, HOME=str(home), SDL_VIDEODRIVER="x11", SDL_AUDIODRIVER="dummy",
@@ -197,13 +198,29 @@ def bright(window, x0, y0, x1, y1):
                 count += 1
     return count
 
+def menu_text(window, x0, y0, x1, y1):
+    """Pixels of greyed-out (dark grey, up to 189) and of normal (light, from 210) menu text in a rectangle."""
+    pixels = subprocess.run([window.convert, "xwd:-", "-alpha", "off", "-depth", "8", "rgb:-"],
+                            input=window.dump(), stdout=subprocess.PIPE, check=True, timeout=5).stdout
+    grey = light = 0
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            offset = (y*window.height//224*window.width + x*window.width//256)*3
+            r, g, b = pixels[offset:offset+3]
+            if min(r, g, b) > 210:
+                light += 1
+            elif 110 <= min(r, g, b) and max(r, g, b) <= 200 and max(r, g, b) - min(r, g, b) < 20:
+                grey += 1
+    return grey, light
+
+
 def near(window, x, y, text):
     """Text within two GUI pixels of x, y."""
     return any(window.matches(x + dx, y + dy, text) for dy in (0, -1, 1, -2, 2) for dx in (0, 1, -1, 2, -2))
 
 
 def check_noptions(args, work, font, convert):
-    """Misc > About > N OPTIONS: Linux lists only Internet netplay until Show IPX Netplay is ticked;
+    """Misc > About > MISC OPTIONS: Linux lists only Internet netplay until Show IPX Netplay is ticked;
     IPX then reports that the kernel has no IPX and no IPXNET server is set."""
     with ExitStack() as stack:
         window = open_window(stack, args.client, work, 2, font, args.screenshots, convert)
@@ -217,7 +234,9 @@ def check_noptions(args, work, font, convert):
         window.click(175, 39)
         window.capture("noptions-linux-open")
         wait_for(lambda: near(window, 51, 96, "SHOW INTERNET NETPLAY") and near(window, 51, 120, "SHOW IPX NETPLAY"),
-                 "N Options check boxes")
+                 "Misc Options check boxes")
+        wait_for(lambda: near(window, 38, 132, "JOYPAD1 DEFAULT MODE") and near(window, 49, 142, "NAVIGATION")
+                 and near(window, 38, 156, "JOYPAD1 TURNS KEYBOARD OFF IN"), "Joypad1 rows in Misc Options")
         window.click(41, 121)
         window.capture("noptions-linux")
         window.click(165, 8)
@@ -234,7 +253,77 @@ def check_noptions(args, work, font, convert):
     config = next(work.rglob("zsnesl.cfg"))
     if "ShowIPXNetplay = 1" not in config.read_text():
         raise AssertionError("Show IPX Netplay was not saved in zsnesl.cfg")
-    print("PASS N Options: netplay kinds, NETPLAY menu, saved setting", flush=True)
+    print("PASS Misc Options: netplay kinds, NETPLAY menu, saved setting", flush=True)
+
+def check_netmenu_none(args, work, font, convert):
+    """With no netplay kinds shown, the NETPLAY menu is ZSNES 1.51's: one greyed-out INTERNET row that
+    does nothing when chosen. One kind shows one bright row."""
+    cfg = "ShowInternetNetplay = 0\nShowModemNetplay = 0\nShowIPXNetplay = 0\n"
+    with ExitStack() as stack:
+        window = open_window(stack, args.client, work, 2, font, args.screenshots, convert, cfg=cfg)
+        window.click(165, 8)
+        time.sleep(0.5)
+        window.capture("netplay-menu-none")
+        # INTERNET is 8 characters (48 pixels): greyed-out text there, no light text, no second row.
+        wait_for(lambda: menu_text(window, 141, 18, 190, 25)[0] > 40, "greyed-out INTERNET row in the NETPLAY menu")
+        if menu_text(window, 141, 18, 200, 25)[1] or bright(window, 141, 29, 170, 37):
+            raise AssertionError("The INTERNET row is not greyed out, or there is a second row")
+        window.click(150, 22)      # choosing it opens nothing
+        time.sleep(0.5)
+        window.capture("netplay-menu-none-chosen")
+        if near(window, 51, 96, "SHOW INTERNET NETPLAY") or bright(window, 30, 60, 220, 120) > 200:
+            raise AssertionError("The greyed-out INTERNET row opened a window")
+    with ExitStack() as stack:
+        window = open_window(stack, args.client, work, 2, font, args.screenshots, convert,
+                             cfg="ShowInternetNetplay = 0\nShowModemNetplay = 1\nShowIPXNetplay = 0\n")
+        window.click(165, 8)
+        wait_for(lambda: menu_text(window, 141, 18, 172, 25)[1] > 20 and not menu_text(window, 172, 18, 200, 25)[1],
+                 "MODEM as the only row, not greyed out")
+        if bright(window, 141, 29, 170, 37):
+            raise AssertionError("A second NETPLAY row with only Show Modem Netplay")
+        window.capture("netplay-menu-modem")
+    print("PASS NETPLAY menu: 1.51 greyed-out INTERNET row with no kinds shown, one bright row with one", flush=True)
+
+
+def check_joypad_defaults(args, work, font, convert):
+    """Misc Options Joypad1 defaults: MOUSE is saved, and Use Joypad1 then starts in mouse mode, where
+    the pad owns the pointer and mouse clicks no longer open menus. NAVIGATION leaves clicks working."""
+    for mode, clicks in ((2, False), (1, True)):
+        with ExitStack() as stack:
+            window = open_window(stack, args.client, work, 2, font, args.screenshots, convert)
+            if mode == 2:
+                window.click(208, 8)
+                window.click(206, 82)
+                window.click(175, 39)
+                wait_for(lambda: near(window, 38, 132, "JOYPAD1 DEFAULT MODE"), "Misc Options")
+                window.click(119, 143)     # MOUSE radio button
+                window.click(119, 169)     # untick "keyboard off in MOUSE"
+                window.capture("misc-options-joypad-mouse")
+                window.click(208, 8)
+                window.click(206, 62)      # Misc > Save CFG
+                time.sleep(1)
+                config = sorted(work.rglob("zsnesl.cfg"), key=lambda p: p.stat().st_mtime)[-1]
+                text = config.read_text()
+                for line in ("Joypad1Mode = 2", "Joypad1NavigationNoKeyboard = 0", "Joypad1MouseNoKeyboard = 0"):
+                    if line not in text:
+                        raise AssertionError(f"{line} was not saved in zsnesl.cfg")
+        cfg = f"Joypad1Mode = {mode}\nJoypad1MouseNoKeyboard = 0\n"
+        with ExitStack() as stack:
+            window = open_window(stack, args.client, work, 2, font, args.screenshots, convert, cfg=cfg)
+            window.click(208, 8)
+            window.click(206, 32)          # Misc > GUI Opns
+            time.sleep(0.5)
+            window.capture(f"gui-opns-joypad-{mode}")
+            window.click(25, 99)           # Use Joypad1
+            time.sleep(0.5)
+            window.click(99, 8)            # CHEAT menu
+            time.sleep(0.5)
+            window.capture(f"joypad-mode-{mode}-click")
+            opened = bright(window, 101, 28, 140, 35) > 20    # BROWSE, the second CHEAT row
+            if opened != clicks:
+                raise AssertionError(f"Joypad1Mode = {mode}: a mouse click {'did not open' if clicks else 'opened'} the CHEAT menu")
+    print("PASS Misc Options Joypad1 default mode saved and applied when Use Joypad1 is turned on", flush=True)
+
 
 def check_video(args, work, font, convert):
     presets = ((2, "2x", 512, 448), (args.first_integer_mode, "3x", 768, 672))
@@ -278,11 +367,19 @@ def check_ca_layout(args, work, font, convert):
             config = next(work.rglob("ZNET.CFG"), None)
             return config.read_text().split()[-1] if config else None
 
+        # The CA ROOTS line: the system store, or with Use CACERT.PEM the managed store's source.
+        wait_for(lambda: near(window, 26, 189, "CA ROOTS: SYSTEM STORE"), "CA ROOTS: SYSTEM STORE")
         window.click(28, 122)
         wait_for(lambda: saved_selection() == "1", "managed CA checkbox enabled")
+        wait_for(lambda: near(window, 26, 189, "CA ROOTS: BUILT-IN SNAPSHOT"), "CA ROOTS: BUILT-IN SNAPSHOT")
+        config_dir = next(work.rglob("ZNET.CFG")).parent
+        (config_dir / "CACERT.PEM").write_bytes(b"")
+        wait_for(lambda: near(window, 26, 189, "CA ROOTS: CACERT.PEM"), "CA ROOTS: CACERT.PEM")
+        window.capture("encryption-ca-roots-cacert")
+        (config_dir / "CACERT.PEM").unlink()
         window.click(28, 122)
         wait_for(lambda: saved_selection() == "0", "managed CA checkbox disabled")
-    print("PASS managed CA checkbox layout and click handling", flush=True)
+    print("PASS managed CA checkbox layout, click handling and CA ROOTS line", flush=True)
 
 
 def receive_until(sock, marker):
@@ -370,14 +467,14 @@ def toggle_old_lobby(window):
 
 
 def check_rom_transfer(window, observer, work):
-    # ROM XFER is in Misc > About > N OPTIONS (the options window opens at 30,30).
+    # ROM XFER is in Misc > About > MISC OPTIONS (the options window opens at 30,30).
     window.click(208, 8)
     window.click(206, 82)
     window.click(175, 39)
-    wait_for(lambda: window.matches(101, 80, "ROM XFER"), "ROM XFER controls in N Options")
+    wait_for(lambda: window.matches(101, 80, "ROM XFER"), "ROM XFER controls in Misc Options")
     window.click(175, 82)
     window.capture("noptions-rom-xfer")
-    window.click(220, 34)    # close N Options
+    window.click(220, 34)    # close Misc Options
     window.click(234, 24)    # close About (1.38N position)
     wait_for(lambda: in_room(window), "room controls after enabling ROM XFER")
 
@@ -402,7 +499,7 @@ def check_rom_transfer(window, observer, work):
         observer.sendall(b"\x3a" + struct.pack("<H", len(block)) + block)
     receive_until(observer, b"\x0b")
     assert not any(work.rglob(name)), "Received cartridge was written to disk"
-    print("PASS N Options ROM XFER opt-in, progress dialog and in-memory cartridge receipt", flush=True)
+    print("PASS Misc Options ROM XFER opt-in, progress dialog and in-memory cartridge receipt", flush=True)
 
 
 def check_netplay(args, work, font, convert):
@@ -543,6 +640,8 @@ def main():
         if args.server:
             check_netplay(args, work, font, convert)
         check_noptions(args, work, font, convert)
+        check_netmenu_none(args, work, font, convert)
+        check_joypad_defaults(args, work, font, convert)
         check_video(args, work, font, convert)
         if args.client139:
             check_ca_layout(args, work, font, convert)

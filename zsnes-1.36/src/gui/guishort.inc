@@ -10,7 +10,7 @@
 %ifdef ZSNES_137N
 GUIAboutKeys:
     and dh,0DFh
-    ShortcutButton 'N',AboutNOptsButton
+    ShortcutButton 'M',AboutNOptsButton
 %ifdef ZSNES_139N
     ShortcutButton 'E',AboutCryptoButton
     ShortcutButton 'C',AboutConnectionButton
@@ -22,6 +22,14 @@ GUIAboutKeys:
     cmp dh,%1
     jne %%next
     xor byte[%2],1
+    ret
+%%next:
+%endmacro
+
+%macro NOptsChoose 3
+    cmp dh,%1
+    jne %%next
+    mov byte[%2],%3
     ret
 %%next:
 %endmacro
@@ -61,6 +69,11 @@ GUINOptsKeys:
 %ifdef __MSDOS__
     NOptsToggle 'A',NOptNoSoundDetect
 %endif
+    NOptsToggle 'V',NOptPadNavNoKeys
+    NOptsToggle 'U',NOptPadMouseNoKeys
+    NOptsChoose 'N',NOptPadMode,1
+    NOptsChoose 'O',NOptPadMode,2
+    NOptsChoose 'B',NOptPadMode,0
     ret
 %endif
 

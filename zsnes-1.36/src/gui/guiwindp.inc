@@ -5804,7 +5804,7 @@ CartOption db 'ROM XFER',0
 %endif
 
 NOptsTitle db 'ZSNES-N OPTIONS',0
-NOptsButtonText db 'N OPTIONS',0
+NOptsButtonText db 'MISC OPTIONS',0
 %ifdef MULTI_REMOTE
 NOptsInternet db 'SHOW INTERNET NETPLAY',0
 NOptsModem db 'SHOW MODEM NETPLAY',0
@@ -5816,9 +5816,15 @@ NOptsDirectX db "DON'T USE DIRECTX (RESTART)",0
 %ifdef __MSDOS__
 NOptsSound db "DON'T AUTODETECT SOUND",0
 %endif
+NOptsPadHeading db 'JOYPAD1 DEFAULT MODE',0
+NOptsPadKeysHeading db 'JOYPAD1 TURNS KEYBOARD OFF IN',0
+NOptsPadNav db 'NAVIGATION',0
+NOptsPadMouse db 'MOUSE',0
+NOptsPadOff db 'DISABLED',0
 
-; The options window: the holiday and ROM transfer choices that were in the About box, then the
-; check boxes. Labels are drawn twice, shadow first (%1 = 1, with the underlined shortcut).
+; The options window (About > MISC OPTIONS, titled ZSNES-N OPTIONS): the holiday and ROM transfer
+; choices that were in the About box, the check boxes, then the Joypad1 defaults (gui/guipad.inc).
+; Labels are drawn twice, shadow first (%1 = 1, with the underlined shortcut).
 %macro NOptsLabels 1
     GUIOuttextwin2 NOptsWindow,112+%1,14+%1,HolidayAuto
     GUIOuttextwin2 NOptsWindow,138+%1,14+%1,HolidayOn
@@ -5839,6 +5845,13 @@ NOptsSound db "DON'T AUTODETECT SOUND",0
 %ifdef __MSDOS__
     MnemonicShadow %1,NOptsWindow,21+%1,102+%1,NOptsSound,6
 %endif
+    GUIOuttextwin2 NOptsWindow,8+%1,NOptsPadY+2+%1,NOptsPadHeading
+    MnemonicShadow %1,NOptsWindow,NOptsPadNavX+11+%1,NOptsPadY+12+%1,NOptsPadNav,0
+    MnemonicShadow %1,NOptsWindow,NOptsPadMouseX+11+%1,NOptsPadY+12+%1,NOptsPadMouse,1
+    MnemonicShadow %1,NOptsWindow,NOptsPadOffX+11+%1,NOptsPadY+12+%1,NOptsPadOff,4
+    GUIOuttextwin2 NOptsWindow,8+%1,NOptsPadY+26+%1,NOptsPadKeysHeading
+    MnemonicShadow %1,NOptsWindow,NOptsPadNavX+13+%1,NOptsPadY+38+%1,NOptsPadNav,2
+    MnemonicShadow %1,NOptsWindow,NOptsPadMouseX+13+%1,NOptsPadY+38+%1,NOptsPadMouse,2
 %endmacro
 
 %macro NOptsCheckBox 3
@@ -5881,6 +5894,11 @@ DisplayNOptsWindow:
 %ifdef __MSDOS__
     NOptsCheckBox 8,98,NOptNoSoundDetect
 %endif
+    GUIDisplayButtonHole NOptsWindow,NOptsPadNavX,NOptsPadY+10,byte[NOptPadMode],1
+    GUIDisplayButtonHole NOptsWindow,NOptsPadMouseX,NOptsPadY+10,byte[NOptPadMode],2
+    GUIDisplayButtonHole NOptsWindow,NOptsPadOffX,NOptsPadY+10,byte[NOptPadMode],0
+    NOptsCheckBox NOptsPadNavX,NOptsPadY+34,NOptPadNavNoKeys
+    NOptsCheckBox NOptsPadMouseX,NOptsPadY+34,NOptPadMouseNoKeys
     ret
 %endif
 

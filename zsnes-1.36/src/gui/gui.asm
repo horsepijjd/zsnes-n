@@ -200,6 +200,7 @@ EXTSYM selc0040
 EXTSYM ModemCheckRing
 EXTSYM ModemCheckDCD
 EXTSYM NOptShowInternet,NOptShowModem,NOptShowIPX,NOptNoDirectX,NOptNoSoundDetect
+EXTSYM NOptPadMode,NOptPadNavNoKeys,NOptPadMouseNoKeys
 %ifdef MULTI_REMOTE
 EXTSYM ModemCheckCable
 EXTSYM NOptNetMenu,NOptNetRows,NOptNetMap
@@ -760,7 +761,7 @@ SoundCfgButtonY equ 94
 SoundCfgButtonBottom equ SoundCfgButtonY+11
 SoundCfgStatusY equ 111
 %endif
-; ZSNES-N options window (Misc > About > N OPTIONS, nopts.c), after the release's windows.
+; ZSNES-N options window (Misc > About > MISC OPTIONS, nopts.c), after the release's windows.
 %ifdef SOUND_CFG_WINDOW
 NOptsWindow equ SoundCfgWindow+1
 %elifdef ZSNES_139N
@@ -773,11 +774,20 @@ NOptsWindow equ 18
 GUIWindowSlots equ NOptsWindow+1
 NOptsX equ 30
 NOptsY equ 30
-NOptsWidth equ 196
-NOptsHeight equ 118
+NOptsWidth equ 204
+; Joypad1 rows (heading, mode radio buttons, heading, keyboard check boxes) below the check boxes.
+%ifdef __LINUX__
+NOptsPadY equ 100
+%else
+NOptsPadY equ 112
+%endif
+NOptsPadNavX equ 8              ; NAVIGATION column (radio button and check box)
+NOptsPadMouseX equ 86           ; MOUSE column
+NOptsPadOffX equ 134            ; DISABLED radio button
+NOptsHeight equ NOptsPadY+48
 AboutNOptsButton equ 101
-AboutNOptsX equ 118
-AboutNOptsRight equ 182
+AboutNOptsRight equ AboutWidth-7
+AboutNOptsX equ AboutNOptsRight-81
 AboutNOptsY equ 14
 AboutNOptsBottom equ AboutNOptsY+11
 GUIwinorder times GUIWindowSlots db 0

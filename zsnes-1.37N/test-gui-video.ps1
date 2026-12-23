@@ -70,7 +70,7 @@ function Open-About($window) {
     [GuiVideoTest]::Click($window,208,8)
     [GuiVideoTest]::Click($window,206,82)
 }
-# The holiday choices are in Misc > About > N OPTIONS (window at 30,30).
+# The holiday choices are in Misc > About > MISC OPTIONS (window at 30,30).
 function Open-NOptions($window) {
     Open-About $window
     [GuiVideoTest]::Click($window,175,39)
@@ -85,7 +85,7 @@ function Assert-HolidayRadios($window, [int]$scale, [int]$santa, [int]$april) {
         })
         $empty=$colors[($selected+1)%3]
         if ($empty -ne $colors[($selected+2)%3] -or $colors[$selected] -le $empty -or $colors[$selected] -eq [uint32]::MaxValue) {
-            throw "Unexpected N Options radio selection in row $row, expected column $selected, got $colors"
+            throw "Unexpected Misc Options radio selection in row $row, expected column $selected, got $colors"
         }
     }
 }
