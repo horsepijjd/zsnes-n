@@ -97,7 +97,7 @@ NEWSYM ipxsendchar    ; prepare packet
 
 NEWSYM ipxlookforconnect
     cmp byte[ipxinited],0
-%ifdef DOS_INTERNET
+%ifdef MULTI_REMOTE
     ; Search only after initipx succeeds. Upstream returned in that case,
     ; so two clients never exchanged the discovery packets.
     jne .initialized
@@ -132,6 +132,8 @@ NEWSYM ipxlookforconnect
 .nopacketf
     cmp dword[ipx_read_packet],'ZY|Z'
     jne .nopacket
+    ; The answer to this side's search: upstream compared [eax+6] without loading eax.
+    mov eax,ipx_read_packet
     mov bx,[IPXInfoStr]
     cmp [eax+6],bx
     jne .nopacket

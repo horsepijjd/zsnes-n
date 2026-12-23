@@ -234,6 +234,13 @@ void checkpacket(void)
         if (ipxTunnel) {
             n = (int)recv(ipxFd, packet, sizeof packet, 0);
             if (n < 0) return;
+            if (getenv("ZSNES_NET_TRACE") && ipxReceives < 4) {
+                static int traced;
+                if (traced++ < 6)
+                    fprintf(stderr, "zsnes net: IPXNET packet %d bytes, to socket %02X%02X from %u.%u.%u.%u:%u socket %02X%02X\n",
+                            n, packet[16], packet[17], packet[22], packet[23], packet[24], packet[25],
+                            packet[26] << 8 | packet[27], packet[28], packet[29]);
+            }
             /* Only packets for the ZSNES socket from another node (the server sends pings to 2). */
             if (n < IPXNET_HEADER || packet[16] != (IPX_SOCKET >> 8) || packet[17] != (IPX_SOCKET & 0xFF)) continue;
             if (!memcmp(packet + 22, ipxNode, 6)) continue;
